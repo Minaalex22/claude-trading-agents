@@ -659,8 +659,18 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
     from . import signal_funnel
     # The Signal Funnel's shared database: the engine writes news into it, this process adds whale prints and
     # serves /api/funnel (trading/signal_funnel.py).
-    funnel = signal_funnel.SignalFunnel(signal_funnel.open_store({**env, "EVENTS_DIR": str(hub.events_dir or "")}))
-    whale.funnel = funnel if signal_funnel.enabled(env) else None
+    # Opened on first use, so a dashboard that never shows it (tests) keeps no database file open.
+    funnel_box: dict = {}
+
+    def get_funnel() -> signal_funnel.SignalFunnel:
+        with wallet_lock:
+            if "f" not in funnel_box:
+                funnel_box["f"] = signal_funnel.SignalFunnel(
+                    signal_funnel.open_store({**env, "EVENTS_DIR": str(hub.events_dir or "")}))
+            return funnel_box["f"]
+
+    if whale.token and signal_funnel.enabled(env):
+        whale.funnel = get_funnel()
     funnel_replay = _load_json(Path(__file__).with_name("data") / "funnel_replay.json")
     pelosi_page = _read("pelosi.html")
     px_cache: dict = {}
@@ -926,7 +936,7 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
                 self._json(200, grok_pulse.snapshot())
             elif path == "/api/funnel":
                 try:
-                    snap = funnel.snapshot()
+                    snap = get_funnel().snapshot()
                 except Exception as e:  # noqa: BLE001
                     snap = {"events": [], "error": f"{type(e).__name__}"}
                 snap["on"] = signal_funnel.enabled(env)
