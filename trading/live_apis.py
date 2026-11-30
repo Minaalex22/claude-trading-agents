@@ -97,7 +97,7 @@ KEYS = (
     {"key": "moomoo", "name": "moomoo", "api": "moomoo OpenD (on your computer)",
      "live_possible": True,
      "vars": [_v("BRIDGE_TOKEN", "live", "shared secret between this app and the bridge on your computer"),
-              _v("LIVE_SYMBOLS", "live", "symbols the bridge may trade, e.g. AAPL,MSFT"),
+              _v("LIVE_SYMBOLS", "optional", "narrow the proven live markets further (default AAPL,MSFT,SPY,BTC; gold, ETH and forex are refused)"),
               _v("LIVE_MAX_ORDER_USD", "live", "biggest order in USD"),
               _v("LIVE_MAX_DAY_USD", "optional", "most spent per day")],
      "how": "Run moomoo OpenD and python -m trading.bridge on your computer with the same BRIDGE_TOKEN."},
@@ -167,7 +167,7 @@ def live_ready(key: str, env) -> bool:
     if key == "betfair":
         return demo_ready("betfair", env) and str(env.get("BETFAIR_REAL_MONEY", "")).strip().lower() == "on"
     if key == "moomoo":
-        return all(_set(env, k) for k in ("BRIDGE_TOKEN", "LIVE_SYMBOLS", "LIVE_MAX_ORDER_USD"))
+        return all(_set(env, k) for k in ("BRIDGE_TOKEN", "LIVE_MAX_ORDER_USD"))
     if key == "desks":
         return on
     spec = next((k for k in KEYS if k["key"] == key), None)

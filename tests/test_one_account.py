@@ -70,8 +70,10 @@ class CombineTests(unittest.TestCase):
         with self.assertRaises(O.Refused):
             O.check_order(a, "etoro", "#1001", 50, "live")  # no stop loss
         with self.assertRaises(O.Refused):
-            O.check_order(a, "etoro", "#1001", 500, "live", stop_loss=99, entry=100)  # over $100 cap
-        O.check_order(a, "etoro", "#1001", 80, "live", stop_loss=99, entry=100)
+            O.check_order(a, "etoro", "AAPL", 500, "live", stop_loss=99, entry=100)  # over $100 cap
+        with self.assertRaises(O.Refused):  # instrument number only: can't prove it is a profitable market
+            O.check_order(a, "etoro", "#1001", 80, "live", stop_loss=99, entry=100)
+        O.check_order(a, "etoro", "AAPL", 80, "live", stop_loss=99, entry=100)
 
     def test_routes(self):
         demo = {r["key"]: r for r in O.routes({}, "demo")}

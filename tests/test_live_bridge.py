@@ -212,7 +212,7 @@ class JarvisRulesTest(unittest.TestCase):
         import tempfile
         self.dir = Path(tempfile.mkdtemp())
         self.limits = live_orders.Limits({"LIVE_MAX_ORDER_USD": "500", "LIVE_MAX_DAY_USD": "5000",
-                                          "LIVE_SYMBOLS": "AAPL,MSFT,NVDA,AMD"})
+                                          "LIVE_SYMBOLS": "AAPL,MSFT,SPY,BTC"})
 
     def _fill(self, symbol):
         o = live_orders.propose(self.dir, symbol, "buy", 100.0, "t", self.limits)
@@ -225,16 +225,16 @@ class JarvisRulesTest(unittest.TestCase):
     def test_two_open_positions_at_most(self):
         self._fill("AAPL")
         self._fill("MSFT")
-        self.assertIsNone(live_orders.propose(self.dir, "NVDA", "buy", 100.0, "t", self.limits))
+        self.assertIsNone(live_orders.propose(self.dir, "SPY", "buy", 100.0, "t", self.limits))
         self.assertIsNotNone(live_orders.propose(self.dir, "AAPL", "sell", 100.0, "t", self.limits))
 
     def test_three_orders_a_day(self):
         limits = live_orders.Limits({"LIVE_MAX_ORDER_USD": "500", "LIVE_MAX_DAY_USD": "5000",
-                                     "LIVE_SYMBOLS": "AAPL,MSFT,NVDA,AMD", "LIVE_MAX_POSITIONS": "9"})
+                                     "LIVE_SYMBOLS": "AAPL,MSFT,SPY,BTC", "LIVE_MAX_POSITIONS": "9"})
         self.limits = limits
-        for s in ("AAPL", "MSFT", "NVDA"):
+        for s in ("AAPL", "MSFT", "SPY"):
             self._fill(s)
-        self.assertIsNone(live_orders.propose(self.dir, "AMD", "buy", 100.0, "t", limits))
+        self.assertIsNone(live_orders.propose(self.dir, "BTC", "buy", 100.0, "t", limits))
 
     def test_bridge_counts_its_own_orders(self):
         order = {"symbol": "AAPL", "side": "buy", "qty": 1, "price": 100.0}
