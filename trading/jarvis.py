@@ -391,13 +391,39 @@ class ClaudeBrain:
             {"type": "text", "cache_control": {"type": "ephemeral"},
              "text": "PROJECT KNOWLEDGE\n" + project_knowledge.text()}]
 
+    search = None  # Exa web search (trading/exa.py), set by the dashboard when EXA_API_KEY is on
+    MAX_SEARCHES = 3
+
     def answer(self, question: str, snap: dict, history=None) -> str:
         messages = list(history or [])
         messages.append({"role": "user", "content": f"LIVE SNAPSHOT\n{json.dumps(snap)}\n\nQUESTION\n{question}"})
-        response = self.client.beta.messages.create(
-            model=self.model, max_tokens=1024, system=self.system, messages=messages,
-            output_config={"effort": "low"},  # spoken replies: keep them quick
-            betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+        extra = {}
+        system = self.system
+        if self.search is not None:
+            from . import exa
+            extra["tools"] = [exa.TOOL]
+            system = self.system + [{"type": "text", "text": exa.SEARCH_RULE}]
+        for turn in range(self.MAX_SEARCHES + 1):
+            if turn == self.MAX_SEARCHES:
+                extra.pop("tools", None)  # enough searching: answer with what was found
+            response = self.client.beta.messages.create(
+                model=self.model, max_tokens=1024, system=system, messages=messages,
+                output_config={"effort": "low"},  # spoken replies: keep them quick
+                betas=["server-side-fallback-2026-07-01"], fallbacks="default", **extra)
+            if response.stop_reason != "tool_use" or "tools" not in extra:
+                break
+            results = []
+            for b in response.content:
+                if getattr(b, "type", "") != "tool_use":
+                    continue
+                args = b.input or {}
+                try:
+                    text = exa.tool_result(self.search(str(args.get("query") or question), args.get("objective")))
+                except Exception as e:  # noqa: BLE001 - cap reached or network: tell Claude, keep answering
+                    text = f"Search unavailable ({type(e).__name__})."
+                results.append({"type": "tool_result", "tool_use_id": b.id, "content": text})
+            messages = messages + [{"role": "assistant", "content": response.content},
+                                   {"role": "user", "content": results}]
         if response.stop_reason == "refusal":
             return "I can't help with that one."
         text = " ".join(b.text for b in response.content if b.type == "text").strip()

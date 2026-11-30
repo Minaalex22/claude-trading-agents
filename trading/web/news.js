@@ -136,5 +136,26 @@ async function load() {
   try { [ORG, FLOW, PRICES] = await Promise.all([get("/api/org"), get("/api/orderflow"), get("/api/prices")]); } catch (e) { return; }
   renderTop(); renderNews(); renderManagers(); renderBoard(); renderFootprint(); renderLean(); renderHouses();
 }
+// Exa web search: research box + the news Exa found for the desks (off until EXA_API_KEY is set on Render).
+const exaRow = r => `<div class="pg-item"><span class="sym">${esc(r.symbol || (r.published || "").slice(5, 10) || "web")}</span><div><a class="t" href="${esc(/^https?:/.test(r.url) ? r.url : "#")}" target="_blank" rel="noopener noreferrer">${esc(r.title || r.url)}</a><small>${esc(((r.highlights || [])[0] || r.highlight || "").slice(0, 220))}</small></div></div>`;
+async function loadExa() {
+  let d; try { d = await get("/api/exa"); } catch (e) { return; }
+  const c = d.client;
+  $("#exa-sub").textContent = d.on ? `Exa web search · ${c.calls_today}/${c.daily_cap} searches today` : "off: add EXA_API_KEY in Render's Environment tab";
+  $("#exa-news").innerHTML = (d.latest || []).slice(0, 10).map(exaRow).join("") || `<div class="pg-empty">${d.on ? "First news round runs within a minute…" : "Exa is off."}</div>`;
+}
+$("#exa-form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const q = $("#exa-q").value.trim(); if (!q) return;
+  $("#exa-res").innerHTML = '<div class="pg-empty">Searching…</div>';
+  try {
+    const r = await fetch("/api/exa/search?q=" + encodeURIComponent(q), {cache: "no-store"});
+    if (r.status === 401) { location.href = "/login"; return; }
+    const d = await r.json();
+    $("#exa-res").innerHTML = d.error ? `<div class="pg-empty">${esc(d.error)}</div>` : (d.results || []).map(exaRow).join("") || '<div class="pg-empty">No results.</div>';
+  } catch (e) { $("#exa-res").innerHTML = '<div class="pg-empty">Search failed.</div>'; }
+  loadExa();
+});
+loadExa(); setInterval(loadExa, 60000);
 addEventListener("resize", () => { renderBoard(); renderFootprint(); renderLean(); });
 load(); setInterval(load, 8000);

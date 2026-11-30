@@ -4,7 +4,9 @@ MARKET=live turns this on in place of the simulated wire (LIVE_NEWS=off turns it
 thread polls public RSS feeds every POLL_SECONDS (no keys, no accounts):
 - per symbol: Yahoo Finance's headline feed and a Google News search for the company name;
 - general: 17 feeds from CNBC, MarketWatch, Yahoo Finance, Seeking Alpha, Nasdaq, CoinDesk, Cointelegraph, Decrypt
-  Bitcoin Magazine and BTCC, matched to symbols by ticker or company name.
+  Bitcoin Magazine and BTCC, matched to symbols by ticker or company name;
+- Exa web search (when EXA_API_KEY is set): the web process writes fresh market news to $EVENTS_DIR/exa_news.jsonl
+  (trading/exa.py) and every feed reads the new rows as one more source, named by the publisher's site.
 
 Each headline is matched to one symbol, de-duplicated (the same story from ten sites counts once), and
 dropped if it is older than MAX_AGE_SECONDS.
@@ -210,8 +212,15 @@ class LiveNewsFeed:
     """Drop-in for the simulated NewsWire: tick() returns new headline dicts, `latest` the newest few."""
 
     def __init__(self, symbols: list[str], poll_seconds: float = POLL_SECONDS, get=_get,
-                 start_thread: bool = True, clock=time.time, funnel=None, extras: bool = True):
+                 start_thread: bool = True, clock=time.time, funnel=None, extras: bool = True, exa_follow=None):
         self.symbols = list(symbols)
+        # Exa web-search headlines written by the web process (trading/exa.py); off when EVENTS_DIR isn't set.
+        if exa_follow is None:
+            import os
+            from .exa import FileFollower
+            exa_follow = FileFollower(os.environ.get("EVENTS_DIR") or None)
+        self.exa_follow = exa_follow
+        self.exa_added = 0
         self.poll_seconds = poll_seconds
         self.get = get
         self.clock = clock
@@ -257,38 +266,48 @@ class LiveNewsFeed:
                 self.last_error = f"{urllib.parse.urlsplit(url).netloc}: {type(e).__name__}: {e}"[:200]
                 continue
             for title, when in items:
-                if when is not None and now - when > MAX_AGE_SECONDS:
-                    continue
-                s = symbol or match_symbol(title, self.symbols)
-                key = _key(title)
-                if s is None or not key:
-                    continue
-                key = self._story(s, key, title, when if when is not None else now)
-                source = _source(title, url)
-                if self.funnel is not None:
-                    added += self._through_funnel(s, key, title, source, url, when, now)
-                    continue
-                sources = self.seen.get(key)
-                if sources is None:
-                    self.seen[key] = {source}
-                    if len(self.seen) > SEEN_MAX:
-                        del self.seen[next(iter(self.seen))]
-                    weight, confirmed = 0.5, False  # one source so far: half strength
-                elif source not in sources and len(sources) == 1:
-                    sources.add(source)
-                    weight, confirmed = 0.5, True  # a second source: the other half
-                else:
-                    continue
-                with self._lock:
-                    self.queue.append({"symbol": s, "kind": "live", "event": None, "value": None,
-                                       "text": f"{s}: {title}", "source": source, "weight": weight,
-                                       "confirmed": confirmed})
-                added += 1
+                added += self._take(title, when, symbol, _source(title, url), now, url)
+        # Exa: each row names its market and its publisher's site, so it is one more source like any RSS site.
+        for row in (self.exa_follow.new_rows() if self.exa_follow is not None else []):
+            title, url = str(row.get("title") or ""), str(row.get("url") or "")
+            sym = row.get("symbol") if row.get("symbol") in self.symbols else None
+            n = self._take(title, row.get("when"), sym, urllib.parse.urlsplit(url).netloc or "exa", now, url)
+            self.exa_added += n
+            added += n
         if self.funnel is not None and self.extras:
             added += self._extras(now)
         self.polls += 1
         self.feeds_ok, self.feeds_failed = ok, failed
         return added
+
+    def _take(self, title: str, when: float | None, symbol: str | None, source: str, now: float,
+              url: str = "") -> int:
+        """One headline through age, symbol match, story de-duplication and the two-source check. 1 if queued."""
+        if when is not None and now - when > MAX_AGE_SECONDS:
+            return 0
+        s = symbol or match_symbol(title, self.symbols)
+        key = _key(title)
+        if s is None or not key:
+            return 0
+        key = self._story(s, key, title, when if when is not None else now)
+        if self.funnel is not None:
+            return self._through_funnel(s, key, title, source, url, when, now)
+        sources = self.seen.get(key)
+        if sources is None:
+            self.seen[key] = {source}
+            if len(self.seen) > SEEN_MAX:
+                del self.seen[next(iter(self.seen))]
+            weight, confirmed = 0.5, False  # one source so far: half strength
+        elif source not in sources and len(sources) == 1:
+            sources.add(source)
+            weight, confirmed = 0.5, True  # a second source: the other half
+        else:
+            return 0
+        with self._lock:
+            self.queue.append({"symbol": s, "kind": "live", "event": None, "value": None,
+                               "text": f"{s}: {title}", "source": source, "weight": weight,
+                               "confirmed": confirmed})
+        return 1
 
     # ------------------------------------------------------------------ the Signal Funnel
 
@@ -452,7 +471,7 @@ class LiveNewsFeed:
         return {"news": "live", "sources": len(self.sources()), "feeds_ok": self.feeds_ok,
                 "feeds_failed": self.feeds_failed, "headlines_seen": len(self.seen),
                 "confirmed": sum(1 for v in self.seen.values() if len(v) > 1), "polls": self.polls,
-                "reworded_merged": self.merged,
+                "reworded_merged": self.merged, "exa_headlines": self.exa_added,
                 "funnel": "on" if self.funnel is not None else "off",
                 "funnel_events": self.funnel.counts["events"] if self.funnel is not None else 0,
                 "funnel_raw": self.funnel.counts["raw"] if self.funnel is not None else 0,
