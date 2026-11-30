@@ -65,7 +65,7 @@ class HeadlineDedupTests(unittest.TestCase):
         now = 1_794_830_400.0
         rss = {"https://a.example/rss": [("Nvidia beats Q3 earnings estimates", now)],
                "https://b.example/rss": [("NVDA smashes Q3 profit forecast", now + 60)]}
-        feed = LiveNewsFeed(["NVDA"], start_thread=False, clock=lambda: now + 120)
+        feed = LiveNewsFeed(["NVDA"], start_thread=False, funnel=False, clock=lambda: now + 120)
         feed.sources = lambda: [(u, "NVDA") for u in rss]
         import trading.news_feed as nf
         old = nf.parse_rss

@@ -1,0 +1,376 @@
+{
+ "about": "Signal Funnel replay: the desk's real news path with and without the funnel, on a practice market.",
+ "days_per_seed": 20,
+ "seeds": [
+  1,
+  2,
+  3,
+  4,
+  5
+ ],
+ "symbols": [
+  "NVDA",
+  "TSLA",
+  "AAPL",
+  "AMD"
+ ],
+ "hold_mins": 60,
+ "cost_bps": 2.0,
+ "worlds": {
+  "noisy": {
+   "assumptions": {
+    "rumour": 0.2,
+    "reprints": [
+     0,
+     6
+    ],
+    "rumour_reprints": [
+     2,
+     8
+    ],
+    "late": 0.3,
+    "rewrite": 0.6
+   },
+   "before": {
+    "trades": 4634,
+    "wins": 2917,
+    "win_rate": 0.6295,
+    "avg_bps": 25.9,
+    "priced_in": 0,
+    "syndicated": 0
+   },
+   "after": {
+    "trades": 3583,
+    "wins": 2309,
+    "win_rate": 0.6444,
+    "avg_bps": 29.98,
+    "priced_in": 238,
+    "syndicated": 9823
+   },
+   "per_seed": [
+    {
+     "seed": 1,
+     "before": {
+      "trades": 961,
+      "wins": 608,
+      "win_rate": 0.6327,
+      "avg_bps": 25.34,
+      "pf": 2.335,
+      "stories": 770,
+      "copies": 3752,
+      "priced_in": 0,
+      "syndicated": 0
+     },
+     "after": {
+      "trades": 725,
+      "wins": 455,
+      "win_rate": 0.6276,
+      "avg_bps": 29.39,
+      "pf": 2.6,
+      "stories": 770,
+      "copies": 3752,
+      "priced_in": 51,
+      "syndicated": 2060
+     }
+    },
+    {
+     "seed": 2,
+     "before": {
+      "trades": 902,
+      "wins": 567,
+      "win_rate": 0.6286,
+      "avg_bps": 25.45,
+      "pf": 2.286,
+      "stories": 747,
+      "copies": 3606,
+      "priced_in": 0,
+      "syndicated": 0
+     },
+     "after": {
+      "trades": 705,
+      "wins": 443,
+      "win_rate": 0.6284,
+      "avg_bps": 27.27,
+      "pf": 2.409,
+      "stories": 747,
+      "copies": 3606,
+      "priced_in": 45,
+      "syndicated": 1994
+     }
+    },
+    {
+     "seed": 3,
+     "before": {
+      "trades": 937,
+      "wins": 608,
+      "win_rate": 0.6489,
+      "avg_bps": 27.62,
+      "pf": 2.461,
+      "stories": 751,
+      "copies": 3663,
+      "priced_in": 0,
+      "syndicated": 0
+     },
+     "after": {
+      "trades": 736,
+      "wins": 493,
+      "win_rate": 0.6698,
+      "avg_bps": 32.31,
+      "pf": 2.902,
+      "stories": 751,
+      "copies": 3663,
+      "priced_in": 56,
+      "syndicated": 1974
+     }
+    },
+    {
+     "seed": 4,
+     "before": {
+      "trades": 905,
+      "wins": 547,
+      "win_rate": 0.6044,
+      "avg_bps": 26.6,
+      "pf": 2.391,
+      "stories": 744,
+      "copies": 3469,
+      "priced_in": 0,
+      "syndicated": 0
+     },
+     "after": {
+      "trades": 693,
+      "wins": 455,
+      "win_rate": 0.6566,
+      "avg_bps": 33.25,
+      "pf": 3.016,
+      "stories": 744,
+      "copies": 3469,
+      "priced_in": 39,
+      "syndicated": 1890
+     }
+    },
+    {
+     "seed": 5,
+     "before": {
+      "trades": 929,
+      "wins": 587,
+      "win_rate": 0.6319,
+      "avg_bps": 24.48,
+      "pf": 2.231,
+      "stories": 726,
+      "copies": 3516,
+      "priced_in": 0,
+      "syndicated": 0
+     },
+     "after": {
+      "trades": 724,
+      "wins": 463,
+      "win_rate": 0.6395,
+      "avg_bps": 27.72,
+      "pf": 2.561,
+      "stories": 726,
+      "copies": 3516,
+      "priced_in": 47,
+      "syndicated": 1905
+     }
+    }
+   ]
+  },
+  "neutral": {
+   "assumptions": {
+    "rumour": 0.0,
+    "reprints": [
+     0,
+     0
+    ],
+    "rumour_reprints": [
+     0,
+     0
+    ],
+    "late": 0.0,
+    "rewrite": 0.6
+   },
+   "before": {
+    "trades": 4500,
+    "wins": 3082,
+    "win_rate": 0.6849,
+    "avg_bps": 39.21,
+    "priced_in": 0,
+    "syndicated": 0
+   },
+   "after": {
+    "trades": 3840,
+    "wins": 2627,
+    "win_rate": 0.6841,
+    "avg_bps": 39.08,
+    "priced_in": 301,
+    "syndicated": 1
+   },
+   "per_seed": [
+    {
+     "seed": 1,
+     "before": {
+      "trades": 919,
+      "wins": 653,
+      "win_rate": 0.7106,
+      "avg_bps": 45.33,
+      "pf": 3.903,
+      "stories": 788,
+      "copies": 1272,
+      "priced_in": 0,
+      "syndicated": 0
+     },
+     "after": {
+      "trades": 774,
+      "wins": 563,
+      "win_rate": 0.7274,
+      "avg_bps": 47.48,
+      "pf": 4.15,
+      "stories": 788,
+      "copies": 1272,
+      "priced_in": 66,
+      "syndicated": 0
+     }
+    },
+    {
+     "seed": 2,
+     "before": {
+      "trades": 925,
+      "wins": 637,
+      "win_rate": 0.6886,
+      "avg_bps": 40.45,
+      "pf": 3.462,
+      "stories": 764,
+      "copies": 1226,
+      "priced_in": 0,
+      "syndicated": 0
+     },
+     "after": {
+      "trades": 799,
+      "wins": 538,
+      "win_rate": 0.6733,
+      "avg_bps": 40.16,
+      "pf": 3.36,
+      "stories": 764,
+      "copies": 1226,
+      "priced_in": 58,
+      "syndicated": 0
+     }
+    },
+    {
+     "seed": 3,
+     "before": {
+      "trades": 867,
+      "wins": 578,
+      "win_rate": 0.6667,
+      "avg_bps": 34.24,
+      "pf": 2.866,
+      "stories": 717,
+      "copies": 1133,
+      "priced_in": 0,
+      "syndicated": 0
+     },
+     "after": {
+      "trades": 714,
+      "wins": 456,
+      "win_rate": 0.6387,
+      "avg_bps": 31.38,
+      "pf": 2.59,
+      "stories": 717,
+      "copies": 1133,
+      "priced_in": 74,
+      "syndicated": 0
+     }
+    },
+    {
+     "seed": 4,
+     "before": {
+      "trades": 911,
+      "wins": 620,
+      "win_rate": 0.6806,
+      "avg_bps": 40.92,
+      "pf": 3.434,
+      "stories": 798,
+      "copies": 1261,
+      "priced_in": 0,
+      "syndicated": 0
+     },
+     "after": {
+      "trades": 802,
+      "wins": 556,
+      "win_rate": 0.6933,
+      "avg_bps": 41.41,
+      "pf": 3.477,
+      "stories": 798,
+      "copies": 1261,
+      "priced_in": 59,
+      "syndicated": 0
+     }
+    },
+    {
+     "seed": 5,
+     "before": {
+      "trades": 878,
+      "wins": 594,
+      "win_rate": 0.6765,
+      "avg_bps": 34.64,
+      "pf": 3.152,
+      "stories": 735,
+      "copies": 1206,
+      "priced_in": 0,
+      "syndicated": 0
+     },
+     "after": {
+      "trades": 751,
+      "wins": 514,
+      "win_rate": 0.6844,
+      "avg_bps": 34.12,
+      "pf": 3.152,
+      "stories": 735,
+      "copies": 1206,
+      "priced_in": 44,
+      "syndicated": 1
+     }
+    }
+   ]
+  }
+ },
+ "summary": {
+  "noisy": {
+   "before": {
+    "trades": 4634,
+    "wins": 2917,
+    "win_rate": 0.6295,
+    "avg_bps": 25.9,
+    "priced_in": 0,
+    "syndicated": 0
+   },
+   "after": {
+    "trades": 3583,
+    "wins": 2309,
+    "win_rate": 0.6444,
+    "avg_bps": 29.98,
+    "priced_in": 238,
+    "syndicated": 9823
+   }
+  },
+  "neutral": {
+   "before": {
+    "trades": 4500,
+    "wins": 3082,
+    "win_rate": 0.6849,
+    "avg_bps": 39.21,
+    "priced_in": 0,
+    "syndicated": 0
+   },
+   "after": {
+    "trades": 3840,
+    "wins": 2627,
+    "win_rate": 0.6841,
+    "avg_bps": 39.08,
+    "priced_in": 301,
+    "syndicated": 1
+   }
+  },
+  "note": "Practice-market replay (no real headline archive with published/ingested times exists to replay). Noisy = mina's premises on (rumours, verbatim reprints, late copies); neutral = off."
+ }
+}

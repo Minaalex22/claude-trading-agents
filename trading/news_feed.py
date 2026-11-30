@@ -23,9 +23,21 @@ hasn't seen yet, in the same shape as the simulated wire, so the reading room re
 ANTHROPIC_API_KEY is set, otherwise the built-in finance lexicon. The academy's analysts don't read them:
 their courses use the simulator's event codes, which real headlines don't have.
 
+**Signal Funnel** (mina, 27 Nov 2026; trading/signal_funnel.py, SIGNAL_FUNNEL=off turns it off): every headline
+that survives the checks above also goes through the funnel before the reading room sees it. Its weight is no
+longer a flat half-then-half: it is the best source's credibility (tier 1 official 1.00, tier 2 wires 0.85, others
+0.55) x decay since it was *published* (not since we fetched it), half until a second *independent* source
+confirms it. A verbatim reprint on another site is syndication and confirms nothing. If the symbol's price already
+moved the headline's way between published_at and ingested_at, the story is PRICED_IN and isn't passed on. Free
+extra sources (no keys): one GDELT query every GDELT_EVERY seconds, and tier-1 official releases (Fed, BLS, SEC)
+for the macro analyst's lane.
+
 This module only reads headlines. It cannot place an order.
 """
 
+import hashlib
+import json
+import os
 import re
 import threading
 import time
@@ -42,6 +54,11 @@ MAX_AGE_SECONDS = 6 * 3600
 SEEN_MAX = 5000
 LATEST = 8
 USER_AGENT = "Mozilla/5.0 (paper-trading news reader)"
+GDELT_EVERY = 900.0  # seconds between GDELT queries (it asks for gentle use)
+OFFICIAL_EVERY = 900.0
+SNAPSHOT_EVERY = 60.0  # seconds between price snapshots per symbol (for the PRICED_IN check)
+MIN_PUSH = 0.02  # a funnel update smaller than this isn't passed to the reading room
+INVERT = {"USDCAD"}  # headlines about the Canadian dollar move USDCAD the other way
 
 NAMES = {
     "AAPL": ["Apple"], "MSFT": ["Microsoft"], "NVDA": ["Nvidia"], "AMZN": ["Amazon"],
@@ -193,11 +210,12 @@ class LiveNewsFeed:
     """Drop-in for the simulated NewsWire: tick() returns new headline dicts, `latest` the newest few."""
 
     def __init__(self, symbols: list[str], poll_seconds: float = POLL_SECONDS, get=_get,
-                 start_thread: bool = True, clock=time.time):
+                 start_thread: bool = True, clock=time.time, funnel=None, extras: bool = True):
         self.symbols = list(symbols)
         self.poll_seconds = poll_seconds
         self.get = get
         self.clock = clock
+        self.extras = extras  # GDELT + official releases (tests turn them off)
         self.latest: list[dict] = []
         self.seen: dict[str, set] = {}  # headline key -> sources that carried it, insertion-ordered, bounded
         self.stories: dict[str, deque] = {}  # symbol -> recent (time, keywords, key) to catch reworded repeats
@@ -208,6 +226,18 @@ class LiveNewsFeed:
         self.feeds_failed = 0
         self.last_error = ""
         self._lock = threading.Lock()
+        self.funnel = None
+        self.story_events: dict[str, str] = {}  # the feed's story key -> funnel event id
+        self.emitted: dict[str, float] = {}  # funnel event id -> weight already handed to the reading room
+        self.priced_in = 0
+        self.syndicated = 0
+        self._snap_at: dict[str, float] = {}
+        self._gdelt_at = self._official_at = self._prune_at = self._fred_at = 0.0
+        self.extra = {"gdelt": "off", "official": "off", "fred": "no key (optional)"}
+        if funnel is None:
+            from . import signal_funnel
+            funnel = signal_funnel.SignalFunnel(signal_funnel.open_store()) if signal_funnel.enabled() else False
+        self.funnel = funnel or None
         if start_thread:
             threading.Thread(target=self._run, name="live-news", daemon=True).start()
 
@@ -235,6 +265,9 @@ class LiveNewsFeed:
                     continue
                 key = self._story(s, key, title, when if when is not None else now)
                 source = _source(title, url)
+                if self.funnel is not None:
+                    added += self._through_funnel(s, key, title, source, url, when, now)
+                    continue
                 sources = self.seen.get(key)
                 if sources is None:
                     self.seen[key] = {source}
@@ -251,9 +284,141 @@ class LiveNewsFeed:
                                        "text": f"{s}: {title}", "source": source, "weight": weight,
                                        "confirmed": confirmed})
                 added += 1
+        if self.funnel is not None and self.extras:
+            added += self._extras(now)
         self.polls += 1
         self.feeds_ok, self.feeds_failed = ok, failed
         return added
+
+    # ------------------------------------------------------------------ the Signal Funnel
+
+    def _through_funnel(self, symbol: str, key: str, title: str, source: str, url: str, when: float | None,
+                        now: float) -> int:
+        """Send one copy through the funnel; queue whatever extra push it earns. Returns 1 if queued."""
+        from . import signal_funnel as sf
+        from .reading_room import is_macro, read_headline
+        sources = self.seen.setdefault(key, set())
+        if source in sources:
+            return 0  # the same feed showing the same item again on the next poll
+        sources.add(source)
+        if len(self.seen) > SEEN_MAX:
+            del self.seen[next(iter(self.seen))]
+        text = title.rsplit(" - ", 1)[0] if " - " in title else title
+        read = read_headline(f"{symbol}: {text}")
+        if read is not None and symbol in INVERT:
+            read = -read
+        ingested = sf.iso(now)
+        sig = sf.RawSignal(
+            signal_id="rss_" + hashlib.sha256(f"{source}|{text}".encode()).hexdigest()[:16],
+            stream_type=sf.StreamType.TOP500_MACRO if is_macro(text) else sf.StreamType.WORLD_MARKET_NEWS,
+            source_name=source, source_tier=sf.source_tier(source), title=text, url=url,
+            entities=[symbol], market_ids=[sf.SYMBOL_PREFIX + symbol], direction_hint=sf.direction_of(read),
+            published_at_utc=sf.iso(min(when, now)) if when is not None else ingested, ingested_at_utc=ingested)
+        try:
+            event = self.funnel.ingest(sig, same_as=self.story_events.get(key))
+            self.story_events[key] = event.event_id
+            if len(self.story_events) > SEEN_MAX:
+                del self.story_events[next(iter(self.story_events))]
+        except Exception as e:  # noqa: BLE001 (a database hiccup never stops the news)
+            self.last_error = f"funnel: {type(e).__name__}: {e}"[:200]
+            return 0
+        target = sf.room_strength(event, ingested)
+        if event.priced_in and event.event_id not in self.emitted:
+            self.priced_in += 1
+            self.emitted[event.event_id] = 0.0  # count each priced-in story once
+        if event.metadata.get("syndicated") and source not in event.metadata.get("independent", []):
+            self.syndicated += 1
+        push = target - self.emitted.get(event.event_id, 0.0)
+        if push < MIN_PUSH:
+            return 0
+        self.emitted[event.event_id] = target
+        if len(self.emitted) > SEEN_MAX:
+            del self.emitted[next(iter(self.emitted))]
+        with self._lock:
+            self.queue.append({"symbol": symbol, "kind": "live", "event": None, "value": None,
+                               "text": f"{symbol}: {title}", "source": source, "weight": round(push, 4),
+                               "confirmed": event.independent_sources >= 2, "funnel_event": event.event_id,
+                               "source_count": event.source_count, "independent": event.independent_sources,
+                               "analyst": event.target_analyst.value,
+                               "published_at": sig.published_at_utc, "ingested_at": ingested})
+        return 1
+
+    def _extras(self, now: float) -> int:
+        """Free sources on their own clocks: GDELT for more independent copies, official releases for macro."""
+        from . import signal_funnel as sf
+        added = 0
+        if now - self._gdelt_at >= GDELT_EVERY:
+            self._gdelt_at = now
+            names = sorted({NAMES.get(s, [s])[0] for s in self.symbols})
+            query = "(" + " OR ".join(f'"{n}"' for n in names) + ") sourcelang:english" if len(names) > 1 else \
+                f'"{names[0]}" sourcelang:english'
+            try:
+                items = sf.parse_gdelt(json.loads(self.get(sf.gdelt_url(query)).decode("utf-8")), sf.iso(now))
+                self.extra["gdelt"] = f"ok ({len(items)})"
+            except Exception as e:  # noqa: BLE001
+                items = []
+                self.extra["gdelt"] = f"failed: {type(e).__name__}"
+            for it in items:
+                s = match_symbol(it.title, self.symbols)
+                key = _key(it.title)
+                when = sf.parse_utc(it.published_at_utc).timestamp()
+                if s is None or not key or now - when > MAX_AGE_SECONDS:
+                    continue
+                key = self._story(s, key, it.title, when)
+                added += self._through_funnel(s, key, it.title, it.source_name, it.url or "", when, now)
+        if now - self._official_at >= OFFICIAL_EVERY:
+            self._official_at = now
+            ok = 0
+            for url, source in sf.OFFICIAL_FEEDS:
+                try:
+                    items = parse_rss(self.get(url))
+                    ok += 1
+                except Exception:  # noqa: BLE001
+                    continue
+                for title, when in items[:20]:
+                    if when is not None and now - when > 24 * 3600:
+                        continue
+                    try:  # the macro analyst's lane: on the funnel page, not pushed into a symbol's news
+                        self.funnel.ingest(sf.RawSignal(
+                            signal_id="gov_" + hashlib.sha256(f"{source}|{title}".encode()).hexdigest()[:16],
+                            stream_type=sf.StreamType.TOP500_MACRO, source_name=source, source_tier=1, title=title,
+                            url=url, published_at_utc=sf.iso(min(when, now)) if when else sf.iso(now),
+                            ingested_at_utc=sf.iso(now)))
+                    except Exception:  # noqa: BLE001
+                        continue
+            self.extra["official"] = f"{ok}/{len(sf.OFFICIAL_FEEDS)} feeds"
+        if now - self._fred_at >= 6 * 3600 and os.environ.get("FRED_API_KEY", "").strip():
+            self._fred_at = now  # FRED (free key, optional): the macro analyst's latest CPI, jobs, rates, yields
+            got = 0
+            for series in sf.FRED_SERIES:
+                try:
+                    for item in sf.fetch_fred_series(series, get=self.get):
+                        self.funnel.ingest(item, cluster=False)
+                        got += 1
+                except Exception:  # noqa: BLE001
+                    continue
+            self.extra["fred"] = f"ok ({got})"
+        if now - self._prune_at >= 3600:
+            self._prune_at = now
+            try:
+                self.funnel.expire(sf.iso(now))
+                self.funnel.store.prune(sf.iso(now))
+            except Exception:  # noqa: BLE001
+                pass
+        return added
+
+    def mark_prices(self, prices: dict[str, float], now: float | None) -> None:
+        """Price snapshots for the PRICED_IN check (one per symbol per SNAPSHOT_EVERY seconds)."""
+        if self.funnel is None or now is None:
+            return
+        from . import signal_funnel as sf
+        for s, px in prices.items():
+            if s in self.symbols and px and now - self._snap_at.get(s, 0.0) >= SNAPSHOT_EVERY:
+                self._snap_at[s] = now
+                try:
+                    self.funnel.store.record_price_snapshot(sf.SYMBOL_PREFIX + s, float(px), sf.iso(now))
+                except Exception:  # noqa: BLE001
+                    return
 
     def _story(self, symbol: str, key: str, title: str, when: float) -> str:
         """The key of the story this headline belongs to: its own, or an earlier one told in other words."""
@@ -288,4 +453,8 @@ class LiveNewsFeed:
                 "feeds_failed": self.feeds_failed, "headlines_seen": len(self.seen),
                 "confirmed": sum(1 for v in self.seen.values() if len(v) > 1), "polls": self.polls,
                 "reworded_merged": self.merged,
+                "funnel": "on" if self.funnel is not None else "off",
+                "funnel_events": self.funnel.counts["events"] if self.funnel is not None else 0,
+                "funnel_raw": self.funnel.counts["raw"] if self.funnel is not None else 0,
+                "priced_in": self.priced_in, "syndicated": self.syndicated, **self.extra,
                 "last_error": self.last_error}

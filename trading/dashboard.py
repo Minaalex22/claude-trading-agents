@@ -409,6 +409,13 @@ def _read(name: str) -> bytes:
     return (WEB / name).read_bytes()
 
 
+def _load_json(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 MIN_BRIDGE_TOKEN = 32
 
 
@@ -649,6 +656,22 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
     atas_codes = atas_feed.InstallCodes()
     mode_switch = one_account.ModeSwitch(hub.events_dir)
     whale = whale_bridge.start({**env, "EVENTS_DIR": str(hub.events_dir or "")})  # UW 0DTE whale prints, 1/min in US hours
+    from . import signal_funnel
+    # The Signal Funnel's shared database: the engine writes news into it, this process adds whale prints and
+    # serves /api/funnel (trading/signal_funnel.py).
+    # Opened on first use, so a dashboard that never shows it (tests) keeps no database file open.
+    funnel_box: dict = {}
+
+    def get_funnel() -> signal_funnel.SignalFunnel:
+        with wallet_lock:
+            if "f" not in funnel_box:
+                funnel_box["f"] = signal_funnel.SignalFunnel(
+                    signal_funnel.open_store({**env, "EVENTS_DIR": str(hub.events_dir or "")}))
+            return funnel_box["f"]
+
+    if whale.token and signal_funnel.enabled(env):
+        whale.funnel = get_funnel()
+    funnel_replay = _load_json(Path(__file__).with_name("data") / "funnel_replay.json")
     pelosi_page = _read("pelosi.html")
     px_cache: dict = {}
 
@@ -911,6 +934,14 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
                 self._send(200, json.dumps(hub.state()).encode(), "application/json", {"Cache-Control": "no-store"})
             elif path == "/api/grok":
                 self._json(200, grok_pulse.snapshot())
+            elif path == "/api/funnel":
+                try:
+                    snap = get_funnel().snapshot()
+                except Exception as e:  # noqa: BLE001
+                    snap = {"events": [], "error": f"{type(e).__name__}"}
+                snap["on"] = signal_funnel.enabled(env)
+                snap["replay"] = (funnel_replay or {}).get("summary")
+                self._json(200, snap)
             elif path == "/api/pipeline":
                 with hub.cond:
                     snap = hub.pipeline.snapshot()

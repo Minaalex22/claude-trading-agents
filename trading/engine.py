@@ -393,6 +393,8 @@ def run(env=os.environ, stream=None, market=None) -> Desk:
                     log.emit("market", **feed_status(market, news), watchdog=watch.status(), broker_drift={
                         k: v for k, v in desk.drift.items() if k != "last"})
             now = market.now() if hasattr(market, "now") else (time.time() if live else None)
+            if news is not None and hasattr(news, "mark_prices"):
+                news.mark_prices(prices, now)  # the Signal Funnel's PRICED_IN check needs the price tape
             desk.step(prices, news.tick(market.drift, desk.ticks + 1) if news else [], now=now)
             if desk.risk.stop_reason != last_stop:
                 last_stop = desk.risk.stop_reason
