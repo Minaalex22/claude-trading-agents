@@ -37,7 +37,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import session_desks
+from . import live_markets, session_desks
 
 LIVE_CONFIRM = "GO LIVE"
 MODES = ("demo", "live")
@@ -122,9 +122,9 @@ def routes(env, mode: str) -> list[dict]:
         ("ibkr", "Interactive Brokers", has("IBKR_GATEWAY_URL"), has("IBKR_GATEWAY_URL"),
          "IBKR paper account (gateway signed in with the paper login)", "your real IBKR account (gateway signed in with the real login)",
          "add IBKR_GATEWAY_URL (your signed-in IBKR gateway)"),
-        ("moomoo", "moomoo", True, has("BRIDGE_TOKEN", "LIVE_SYMBOLS", "LIVE_MAX_ORDER_USD"),
+        ("moomoo", "moomoo", True, has("BRIDGE_TOKEN", "LIVE_MAX_ORDER_USD"),
          "agents' paper desk", "your real moomoo account (approve each order; bridge on your computer)",
-         "add BRIDGE_TOKEN, LIVE_SYMBOLS, LIVE_MAX_ORDER_USD and run the bridge next to moomoo OpenD"),
+         "add BRIDGE_TOKEN, LIVE_MAX_ORDER_USD and run the bridge next to moomoo OpenD"),
         ("betfair", "Betfair (AU)", True, has("BETFAIR_APP_KEY", "BETFAIR_USERNAME", "BETFAIR_PASSWORD"),
          "Betfair paper book at real Betfair prices", "your real Betfair account (bets on /polymarket)",
          "add BETFAIR_APP_KEY, BETFAIR_USERNAME, BETFAIR_PASSWORD"),
@@ -358,7 +358,7 @@ def combine(rows: list[dict], mode: str = "demo", env=None, now: float | None = 
         "accounts": [{k: v for k, v in r.items() if k != "closed"} for r in rows],
         "positions": positions, "by_symbol": sorted(by_symbol.values(), key=lambda s: -s["gross"]),
         "recent": sorted(closed, key=lambda c: -(float(c["ts"]) if isinstance(c.get("ts"), (int, float)) else 0))[:40],
-        "desks": desks, "routes": routes(env, mode),
+        "desks": desks, "routes": routes(env, mode), "live_markets": live_markets.view(env),
     }
 
 
@@ -378,6 +378,8 @@ def check_order(acct: dict, platform: str, symbol: str, notional: float, mode: s
     if totals["equity"] > 0 and totals["gross_exposure"] + abs(notional) > risk["gross_limit"]:
         raise Refused(f"One account rule: gross exposure would pass {GROSS_LIMIT:g}x the combined equity.")
     if mode == "live":
+        if not live_markets.allowed(symbol):
+            raise Refused(live_markets.why_not(symbol))
         if not stop_loss:
             raise Refused("Live orders need a stop loss.")
         if abs(notional) > risk["live_max_order"]:

@@ -3,7 +3,7 @@
 The cloud app never holds broker credentials and never talks to the broker. Instead:
 
 1. Shard 0 mirrors the desk's orders as small **proposals** (LIVE_MAX_ORDER_USD each, whole shares, symbols
-   in LIVE_SYMBOLS only, buys and sells of what the real account holds: no shorting).
+   in LIVE_SYMBOLS only (narrowed to the proven markets in trading/live_markets.py), buys and sells of what the real account holds: no shorting).
 2. The owner approves or rejects each one on the dashboard. Approving needs a fresh authenticator code
    (two-step login must be on). A proposal not approved within PROPOSAL_TTL seconds expires: its price is old.
 3. The bridge (trading/bridge.py), running next to moomoo's OpenD app on the owner's computer, collects
@@ -26,6 +26,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import live_markets
+
 PROPOSAL_TTL = 300.0
 STALE_SENT = 600.0  # a 'sent' order with no result after 10 minutes is unconfirmed until the broker says
 KEEP = 200  # finished orders kept for the record
@@ -36,7 +38,9 @@ class Limits:
     def __init__(self, env=os.environ):
         self.max_order = float(env.get("LIVE_MAX_ORDER_USD", 0) or 0)
         self.max_day = float(env.get("LIVE_MAX_DAY_USD", 0) or 0)
-        self.symbols = {s.strip().upper() for s in env.get("LIVE_SYMBOLS", "").split(",") if s.strip()}
+        # only markets that made money on real prices (trading/live_markets.py); unset = that whole proven list
+        raw = [s.strip().upper() for s in env.get("LIVE_SYMBOLS", "").split(",") if s.strip()]
+        self.symbols = live_markets.filter_symbols(raw or live_markets.default_symbols())
         # the owner's JARVIS rules: at most 2 positions open and 3 real orders a day
         self.max_positions = int(env.get("LIVE_MAX_POSITIONS", 2) or 2)
         self.max_orders_day = int(env.get("LIVE_MAX_ORDERS_DAY", 3) or 3)

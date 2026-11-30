@@ -1595,7 +1595,8 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
                     amount, lev = float(b["amount"]), int(b.get("leverage") or 1)
                     inst = int(b["instrument_id"]) if str(b.get("instrument_id") or "").strip() else \
                         live_apis.etoro_instrument_id(env, str(b["symbol"])[:32])
-                    guard("etoro", f"#{inst}", amount * lev, sl, entry)
+                    # the symbol (not just the instrument number) so Live can check it is a proven market
+                    guard("etoro", str(b.get("symbol") or "").strip()[:32] or f"#{inst}", amount * lev, sl, entry)
                     if live and not sl:
                         raise one_account.Refused("Live orders need a stop loss.")
                     fill = one_account.etoro_order(env, live, inst, side, amount, lev, sl, tp)
