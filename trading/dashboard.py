@@ -48,7 +48,7 @@ from pathlib import Path
 from . import btcc, control, mitrade, live_apis, live_orders, markets, metaapi, option_flows, platforms, training_report
 from .alerts import Alerts
 from .atlas_sources import AtlasSources
-from .jarvis import UNLOCK_COOKIE, Jarvis, snapshot
+from .jarvis import UNLOCK_COOKIE, ClaudeBrain, Jarvis, snapshot
 from .news_pipeline import NewsPipeline
 from .polymarket_desk import PolymarketDesk
 from . import polymarket_live, betfair
@@ -490,6 +490,25 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
 
         if env.get("GROK_LOOP", "on") != "off":
             threading.Thread(target=grok_loop, daemon=True, name="grok-pulse").start()
+    # Exa web search: fresh market news for every desk, live web search for JARVIS. Off without EXA_API_KEY.
+    from . import exa as exa_mod
+    exa_news = exa_mod.ExaNews.from_env(env, hub.events_dir)
+    if exa_news.on:
+        if isinstance(getattr(jarvis, "brain", None), ClaudeBrain):
+            jarvis.brain.search = exa_news.client.search
+
+        def exa_loop():
+            while True:
+                try:
+                    hist = hub.prices().get("history") or []
+                    if hist:
+                        exa_news.round(list(hist[-1]["prices"]), time.time())
+                except Exception:  # noqa: BLE001 - one bad round never stops the app
+                    pass
+                time.sleep(60)
+
+        if env.get("EXA_LOOP", "on") != "off":
+            threading.Thread(target=exa_loop, daemon=True, name="exa-news").start()
     grok_replay_lock = threading.Lock()
 
     def run_grok_replay(days: int, symbols: list[str]) -> None:
@@ -911,6 +930,24 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
                 self._send(200, json.dumps(hub.state()).encode(), "application/json", {"Cache-Control": "no-store"})
             elif path == "/api/grok":
                 self._json(200, grok_pulse.snapshot())
+            elif path == "/api/exa":
+                self._json(200, exa_news.snapshot())
+            elif path == "/api/exa/search":
+                q = (urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("q") or [""])[0].strip()[:300]
+                if not exa_news.on:
+                    self._json(409, {"error": "Exa is off: add EXA_API_KEY in Render's Environment tab first."})
+                elif not q:
+                    self._json(400, {"error": "type something to search for"})
+                else:
+                    try:
+                        results = exa_news.client.search(q, "Research for a trader on the desk: rank primary sources, "
+                                                         "newswires and official data first; pull the facts, numbers "
+                                                         "and dates that could move prices.")
+                        self._json(200, {"query": q, "results": results, "client": exa_news.client.status()})
+                    except exa_mod.ExaLimit as e:
+                        self._json(429, {"error": str(e)})
+                    except Exception as e:  # noqa: BLE001
+                        self._json(502, {"error": f"Exa search failed ({type(e).__name__})"})
             elif path == "/api/pipeline":
                 with hub.cond:
                     snap = hub.pipeline.snapshot()

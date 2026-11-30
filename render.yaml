@@ -73,3 +73,5 @@ services:
         sync: false
       - key: XAI_API_KEY         # optional: Grok reads X per market, second opinion on /decision, JARVIS fast mode
         sync: false
+      - key: EXA_API_KEY         # optional: Exa web search, fresh market news for the desks + JARVIS live web search
+        sync: false

@@ -62,3 +62,9 @@
 .pg-gap { margin-top: 18px !important; }
 .pg-canvas.fp { height: 520px; cursor: crosshair; border-radius: 8px; }
 @media (max-width: 560px) { .pg-canvas.fp { height: 420px; } }
+
+/* News page: Exa web research box */
+.exa-form { display: flex; gap: 8px; margin: 6px 0 10px; }
+.exa-form input { flex: 1; min-width: 0; padding: 7px 10px; font: 13px var(--ats-mono); }
+.pg-item a.t { color: var(--ats-w); text-decoration: none; }
+.pg-item a.t:hover { color: var(--ats-o); }

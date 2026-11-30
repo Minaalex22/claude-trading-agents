@@ -128,6 +128,13 @@ KEYS = (
               _v("GROK_REFRESH_MINS", "optional", "minutes between X reads of each market (default 30)")],
      "how": "console.x.ai > API Keys > Create, paste it into XAI_API_KEY on Render. Grok reads X for each market, "
             "gives a second opinion on /decision and answers in JARVIS fast mode. It never places orders."},
+    {"key": "exa", "name": "Exa web search", "api": "Exa search API (data only)",
+     "live_possible": False,
+     "vars": [_v("EXA_API_KEY", "demo", "API key from dashboard.exa.ai (API Keys); turns Exa on"),
+              _v("EXA_DAILY_CALLS", "optional", "most Exa searches a day, all uses together (default 100)"),
+              _v("EXA_REFRESH_MINS", "optional", "minutes between news searches of each market (default 30)")],
+     "how": "dashboard.exa.ai > API Keys > Create, paste it into EXA_API_KEY on Render. Exa finds fresh market "
+            "news for every desk, gives JARVIS live web search and runs the research box on /news."},
     {"key": "whales", "name": "Unusual Whales (0DTE whale flow)", "api": "Unusual Whales API (data only)",
      "live_possible": False,
      "vars": [_v("UW_API_TOKEN", "demo", "API token from unusualwhales.com > API dashboard"),
