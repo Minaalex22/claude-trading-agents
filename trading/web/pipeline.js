@@ -222,4 +222,33 @@ $("#g-run").addEventListener("click", async () => {
 });
 loadGrok(); setInterval(loadGrok, 30000);
 
+// ---------- Signal funnel (/api/funnel) ----------
+const pct1 = v => v == null ? "–" : (v * 100).toFixed(1) + "%";
+const LANE = {macro_analyst: "Macro", flow_analyst: "Flow", event_analyst: "Event"};
+function lateBy(e) {
+  if (!e.published_at || !e.first_seen) return "–";
+  const m = Math.round((Date.parse(e.first_seen) - Date.parse(e.published_at)) / 60000);
+  return m < 1 ? "on time" : m < 120 ? m + " min" : Math.round(m / 60) + " h";
+}
+async function loadFunnel() {
+  let f;
+  try { const r = await fetch("/api/funnel", {cache: "no-store"}); if (!r.ok) return; f = await r.json(); } catch (e) { return; }
+  const c = f.counts || {}, st = f.status || {};
+  $("#f-raw").textContent = (f.raw_items || 0).toLocaleString();
+  $("#f-events").textContent = (f.canonical_events || 0).toLocaleString();
+  $("#f-synd").textContent = (f.syndicated || 0).toLocaleString();
+  $("#f-priced").textContent = (st.PRICED_IN || 0).toLocaleString();
+  const by = f.by_analyst || {};
+  $("#f-macro").textContent = by.macro_analyst || 0; $("#f-flow").textContent = by.flow_analyst || 0; $("#f-event").textContent = by.event_analyst || 0;
+  const ev = f.events || [];
+  if (ev.length) $("#f-log").innerHTML = ev.map(e => `<tr><td>${esc(e.title)}</td><td class="hide-s">${esc(LANE[e.analyst] || e.analyst)}</td>
+    <td class="r">${e.source_count}</td><td class="r">${e.independent_sources}</td><td class="r hide-s">${Number(e.credibility).toFixed(2)}</td>
+    <td class="r">${Number(e.strength).toFixed(2)}</td><td><span class="fn-st ${esc(e.status)}">${esc(e.status.replace("_", " "))}</span></td>
+    <td class="hide-s">${esc(lateBy(e))}</td></tr>`).join("");
+  else if (f.on === false) $("#f-log").innerHTML = `<tr><td colspan="8" class="pg-note">The funnel is off (SIGNAL_FUNNEL=off).</td></tr>`;
+  const r = f.replay;
+  if (r && r.noisy) $("#f-replay").textContent = `Replay (practice market, 5 seeds x 20 days): with noisy feeds the funnel moved news trades from ${pct1(r.noisy.before.win_rate)} to ${pct1(r.noisy.after.win_rate)} wins (${r.noisy.before.avg_bps} to ${r.noisy.after.avg_bps} bps a trade); with clean feeds ${pct1(r.neutral.before.win_rate)} to ${pct1(r.neutral.after.win_rate)}.`;
+}
+loadFunnel(); setInterval(loadFunnel, 15000);
+
 load(); setInterval(load, 3000); pump();
