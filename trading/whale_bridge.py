@@ -166,6 +166,7 @@ class WhaleBridge:
         self.calls_day, self.calls, self.day = "", 0, ""
         self.last: dict = {"state": "off" if not self.token else "waiting", "error": None, "at": None, "ingested": 0}
         self.total = 0
+        self.funnel = None  # the Signal Funnel's flow lane (trading/signal_funnel.py), set by the dashboard
 
     def __repr__(self) -> str:
         return "WhaleBridge(unusual whales)"
@@ -229,6 +230,7 @@ class WhaleBridge:
             self.newest = max(self.newest, p.at)
             d = self.feed.ingest(p)
             self.feed.record(p, self.folder)
+            self._to_funnel(rid, p, d)
             out.append({"underlying": p.underlying, "type": p.option_type, "action": p.action,
                         "premium": p.premium, "bias": d.bias, "score": d.score, "at_key_level": d.at_key_level})
         if len(self.seen) > 5000:
@@ -236,6 +238,21 @@ class WhaleBridge:
             self.seen = {k: v for k, v in self.seen.items() if v >= cut}
         self.total += len(out)
         return out
+
+    def _to_funnel(self, rid: str, p, d) -> None:
+        """Each print also goes to the funnel's whale_flow stream (flow analyst), tier 2 (Unusual Whales)."""
+        if self.funnel is None or d.bias == "IGNORE":
+            return
+        from . import signal_funnel as sf
+        try:
+            self.funnel.ingest(sf.RawSignal(
+                signal_id="uw_" + rid[:40], stream_type=sf.StreamType.WHALE_FLOW, source_name="unusual_whales",
+                source_tier=2, title=f"{p.underlying} {p.option_type} {p.action.replace('_', ' ').lower()} "
+                f"${p.premium / 1e6:.1f}M 0DTE strike {p.strike:g}", entities=[p.underlying],
+                market_ids=[sf.SYMBOL_PREFIX + p.underlying], direction_hint=sf.direction_of(d.score),
+                published_at_utc=sf.iso(min(p.at, self.clock())), ingested_at_utc=sf.iso(self.clock())))
+        except Exception:  # noqa: BLE001 (the funnel is a view; the print already reached the desk)
+            pass
 
     def status(self) -> dict:
         return {**self.last, "calls_today": self.calls, "cap_today": self.max_day, "total_ingested": self.total,

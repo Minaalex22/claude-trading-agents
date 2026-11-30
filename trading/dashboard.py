@@ -409,6 +409,13 @@ def _read(name: str) -> bytes:
     return (WEB / name).read_bytes()
 
 
+def _load_json(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 MIN_BRIDGE_TOKEN = 32
 
 
@@ -668,6 +675,22 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
     atas_codes = atas_feed.InstallCodes()
     mode_switch = one_account.ModeSwitch(hub.events_dir)
     whale = whale_bridge.start({**env, "EVENTS_DIR": str(hub.events_dir or "")})  # UW 0DTE whale prints, 1/min in US hours
+    from . import signal_funnel
+    # The Signal Funnel's shared database: the engine writes news into it, this process adds whale prints and
+    # serves /api/funnel (trading/signal_funnel.py).
+    # Opened on first use, so a dashboard that never shows it (tests) keeps no database file open.
+    funnel_box: dict = {}
+
+    def get_funnel() -> signal_funnel.SignalFunnel:
+        with wallet_lock:
+            if "f" not in funnel_box:
+                funnel_box["f"] = signal_funnel.SignalFunnel(
+                    signal_funnel.open_store({**env, "EVENTS_DIR": str(hub.events_dir or "")}))
+            return funnel_box["f"]
+
+    if whale.token and signal_funnel.enabled(env):
+        whale.funnel = get_funnel()
+    funnel_replay = _load_json(Path(__file__).with_name("data") / "funnel_replay.json")
     pelosi_page = _read("pelosi.html")
     px_cache: dict = {}
 
@@ -948,6 +971,14 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
                         self._json(429, {"error": str(e)})
                     except Exception as e:  # noqa: BLE001
                         self._json(502, {"error": f"Exa search failed ({type(e).__name__})"})
+            elif path == "/api/funnel":
+                try:
+                    snap = get_funnel().snapshot()
+                except Exception as e:  # noqa: BLE001
+                    snap = {"events": [], "error": f"{type(e).__name__}"}
+                snap["on"] = signal_funnel.enabled(env)
+                snap["replay"] = (funnel_replay or {}).get("summary")
+                self._json(200, snap)
             elif path == "/api/pipeline":
                 with hub.cond:
                     snap = hub.pipeline.snapshot()
@@ -1632,7 +1663,8 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
                     amount, lev = float(b["amount"]), int(b.get("leverage") or 1)
                     inst = int(b["instrument_id"]) if str(b.get("instrument_id") or "").strip() else \
                         live_apis.etoro_instrument_id(env, str(b["symbol"])[:32])
-                    guard("etoro", f"#{inst}", amount * lev, sl, entry)
+                    # the symbol (not just the instrument number) so Live can check it is a proven market
+                    guard("etoro", str(b.get("symbol") or "").strip()[:32] or f"#{inst}", amount * lev, sl, entry)
                     if live and not sl:
                         raise one_account.Refused("Live orders need a stop loss.")
                     fill = one_account.etoro_order(env, live, inst, side, amount, lev, sl, tp)

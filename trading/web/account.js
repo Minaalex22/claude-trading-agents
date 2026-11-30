@@ -33,7 +33,7 @@
     $('badge').textContent = live ? 'LIVE · REAL MONEY' : 'DEMO · PRACTICE MONEY';
     $('word').textContent = d.confirm_word;
     $('switch-txt').textContent = live
-      ? 'Live: orders on platforms with your keys go to your real accounts. Every order still needs a stop loss and passes the limits below. Tap DEMO to go back at once.'
+      ? 'Live: orders on platforms with your keys go to your real accounts. Every order still needs a stop loss and passes the limits below. Only the proven markets trade live (see LIVE MARKETS). Tap DEMO to go back at once.'
       : d.armed ? 'Demo: orders go to demo and practice accounts. Live is armed on Render; tap LIVE and type the confirm word to switch.'
         : 'Demo: orders go to demo and practice accounts. To allow Live, add LIVE_MONEY=on in Render > Environment once.';
 
@@ -70,6 +70,16 @@
 
     $('routes').replaceChildren(table(['Platform', 'Mode', 'Orders go to'], d.routes.map((x) => [
       x.name, tag(x.mode.toUpperCase(), x.mode === 'live' ? 'live' : x.mode === 'demo' ? 'demo' : ''), { text: x.goes_to, sub: x.why || '' }])));
+
+    const lm = d.live_markets;
+    if (lm) {
+      const box = $('live-markets'); box.replaceChildren();
+      box.append(table(['Live', 'Market', 'Trades', 'Win', 'PF', 'Net', 'Unseen 2023-26'], lm.allowed.map((m) => [
+        tag('LIVE OK', 'live'), { text: m.symbol, sub: m.name }, { text: String(m.trades), cls: 'r' }, { text: m.win_rate + '%', cls: 'r' },
+        m.pf.toFixed(2), { text: money(m.net), cls: 'r up' }, `PF ${m.unseen_pf.toFixed(2)} · ${money(m.unseen_net)}`])));
+      box.append(table(['Demo only', 'Why'], lm.excluded.map((m) => [tag(m.symbol), m.why])));
+      box.append(el('div', 'small', `${lm.note} Source: ${lm.source}.`));
+    }
 
     $('recent').replaceChildren(d.recent.length ? table(['When', 'Platform', 'Symbol', 'P&L'], d.recent.map((c) => [
       typeof c.ts === 'number' ? new Date(c.ts * 1000).toLocaleString() : '', c.platform, c.symbol || '',

@@ -120,7 +120,7 @@ class LiveNewsTests(unittest.TestCase):
 
     def test_feed_dedupes_drops_old_and_hands_out_once(self):
         clock = Clock(1_794_830_400.0)  # 16 Nov 2026 12:00 UTC
-        feed = LiveNewsFeed(["NVDA", "TSLA", "AAPL"], get=lambda url: RSS, start_thread=False, clock=clock)
+        feed = LiveNewsFeed(["NVDA", "TSLA", "AAPL"], get=lambda url: RSS, start_thread=False, funnel=False, clock=clock)
         feed.poll_once()
         out = feed.tick({}, 1)
         texts = [h["text"] for h in out]
@@ -138,14 +138,14 @@ class LiveNewsTests(unittest.TestCase):
             if "yahoo" in url:
                 raise OSError("down")
             return RSS
-        feed = LiveNewsFeed(["TSLA"], get=get, start_thread=False, clock=Clock(1_794_830_400.0))
+        feed = LiveNewsFeed(["TSLA"], get=get, start_thread=False, funnel=False, clock=Clock(1_794_830_400.0))
         feed.poll_once()
         self.assertGreater(feed.feeds_failed, 0)
         self.assertTrue(feed.tick({}, 1))
 
     def test_single_source_stays_half_strength(self):
         empty = b"<?xml version='1.0'?><rss><channel></channel></rss>"
-        feed = LiveNewsFeed(["TSLA"], get=lambda url: RSS if "feeds.finance.yahoo.com" in url else empty, start_thread=False,
+        feed = LiveNewsFeed(["TSLA"], get=lambda url: RSS if "feeds.finance.yahoo.com" in url else empty, start_thread=False, funnel=False,
                             clock=Clock(1_794_830_400.0))
         feed.poll_once()
         tesla = [h for h in feed.tick({}, 1) if "Tesla" in h["text"]]
