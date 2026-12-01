@@ -58,3 +58,4 @@
 .pm-bf-ticket input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px; font: 600 14px var(--ats-mono); }
 @media (max-width: 960px) { .pm-bridges { grid-template-columns: 1fr; } }
 .pm-go.pm-real { background: var(--ats-dn); color: #fff; }
+.pm-log { max-height: 260px; margin-top: 8px; }

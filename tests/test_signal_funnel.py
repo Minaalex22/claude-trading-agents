@@ -142,7 +142,7 @@ class CollectorTests(unittest.TestCase):
             for _ in range(2):
                 for item in sf.fetch_fred_series(series, api_key="k", get=lambda url: body.encode()):
                     f.ingest(item, cluster=False)
-        snap = f.snapshot("2026-12-01T00:00:00Z")
+        snap = f.snapshot()  # now: the items were ingested now, so a fixed past clock can't see them
         self.assertEqual((snap["by_analyst"]["macro_analyst"], snap["raw_items"]), (3, 3))
 
     def test_tiers_and_domains(self):

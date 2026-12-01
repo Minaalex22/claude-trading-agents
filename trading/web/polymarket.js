@@ -118,7 +118,7 @@ function drawMarkets() {
   $("#mk-sub").textContent = M.mode === "live" ? `top ${M.categories.all} Polymarket markets by 24h volume · updated ${new Date(M.fetched_at * 1000).toLocaleTimeString([], {hour12: false})}` : "sample markets (Polymarket not reachable)";
   const msg = $("#feed-msg"); msg.hidden = !M.error; msg.textContent = M.error || "";
   $("#mk").innerHTML = M.markets.map(m => `<tr data-id="${esc(m.id)}" class="${sel && sel.id === m.id ? "on" : ""}">
-    <td class="q">${esc(m.group ? m.event : m.question)}<small>${esc(m.group ? m.group + " · " : "")}${esc(CATS[m.category])}${m.change_1d ? ` · <span class="${m.change_1d > 0 ? "up" : "dn"}">${m.change_1d > 0 ? "+" : ""}${(m.change_1d * 100).toFixed(0)}c today</span>` : ""}</small></td>
+    <td class="q">${esc(m.group ? m.event : m.question)}<small>${esc(m.group ? m.group + " · " : "")}${esc(CATS[m.category])}${m.crypto ? ` · ${esc(m.crypto.asset)} ${esc(m.crypto.duration)}${m.crypto.twap ? " · TWAP " + m.crypto.twap_seconds + "s" : ""}` : ""}${m.change_1d ? ` · <span class="${m.change_1d > 0 ? "up" : "dn"}">${m.change_1d > 0 ? "+" : ""}${(m.change_1d * 100).toFixed(0)}c today</span>` : ""}</small></td>
     <td><span class="pm-bar"><i class="w${Math.round(m.yes * 20) * 5}"></i></span>${cents(m.yes)}${m.outcomes[0] !== "Yes" ? `<small class="g"> ${esc(m.outcomes[0]).slice(0, 14)}</small>` : ""}</td>
     <td class="r">${big(m.volume_24h)}</td><td>${ends(m.end)}</td><td>${leanTag(m.lean, m)}</td></tr>`).join("") || '<tr><td colspan="5" class="g">No markets match.</td></tr>';
   $("#picks").innerHTML = M.picks.map(m => `<button type="button" class="pm-pick" data-id="${esc(m.id)}">${esc(m.question)}
@@ -158,16 +158,31 @@ function drawBook() {
   if (btab === "open") {
     $("#bt-head").innerHTML = "<tr><th>#</th><th>Market</th><th>Side</th><th class='r'>Paid</th><th class='r'>Now</th><th class='r'>Cost</th><th class='r'>Value</th><th class='r'>P/L</th><th class='r'>Pays if right</th><th></th></tr>";
     $("#bt").innerHTML = B.open.map(o => `<tr><td>${o.id}</td><td><a href="${safeUrl(o.url)}" target="_blank" rel="noopener noreferrer">${esc(o.question)}</a></td>
-      <td><span class="pg-pill ${o.side === "YES" ? "win" : "loss"}">${esc(o.outcome || o.side)}</span></td><td class="r">${cents(o.price)}</td><td class="r">${cents(o.mark)}</td>
+      <td><span class="pg-pill ${o.side === "YES" ? "win" : "loss"}">${esc(o.outcome || o.side)}</span>${o.agent ? `<small class="g"> ${esc(o.agent)}</small>` : ""}</td><td class="r">${cents(o.price)}</td><td class="r">${cents(o.mark)}</td>
       <td class="r">${money(o.cost)}</td><td class="r">${money(o.value)}</td><td class="r ${o.pnl >= 0 ? "up" : "dn"}">${usd(o.pnl)}</td><td class="r">${money(o.payout)}</td>
       <td><button type="button" class="pm-sell" data-sell="${o.id}">SELL</button></td></tr>`).join("") || '<tr><td colspan="10" class="g">No open bets. Pick a market above.</td></tr>';
   } else {
     $("#bt-head").innerHTML = "<tr><th>#</th><th>Market</th><th>Side</th><th class='r'>Paid</th><th class='r'>Out</th><th class='r'>Cost</th><th class='r'>Got back</th><th class='r'>P/L</th><th>How</th></tr>";
     $("#bt").innerHTML = B.closed.map(o => `<tr class="${o.pnl > 0 ? "win" : "loss"}"><td>${o.id}</td><td>${esc(o.question)}</td>
       <td><span class="pg-pill ${o.side === "YES" ? "win" : "loss"}">${esc(o.outcome || o.side)}</span></td><td class="r">${cents(o.price)}</td><td class="r">${cents(o.exit)}</td>
-      <td class="r">${money(o.cost)}</td><td class="r">${money(o.proceeds)}</td><td class="r ${o.pnl >= 0 ? "up" : "dn"}">${usd(o.pnl)}</td><td class="g">${esc(o.reason)}</td></tr>`).join("") || '<tr><td colspan="9" class="g">Nothing settled yet.</td></tr>';
+      <td class="r">${money(o.cost)}</td><td class="r">${money(o.proceeds)}</td><td class="r ${o.pnl >= 0 ? "up" : "dn"}">${usd(o.pnl)}</td><td class="g">${esc(o.reason)}${o.agent ? " · " + esc(o.agent) : ""}</td></tr>`).join("") || '<tr><td colspan="9" class="g">Nothing settled yet.</td></tr>';
   }
+  drawAgents();
   ticket();
+}
+
+function drawAgents() {
+  const A = B && B.autopilot; if (!A) return;
+  const st = $("#ap-state");
+  st.textContent = !A.env_on ? "OFF ON SERVER" : A.on ? "AGENTS TRADING" : "AGENTS PAUSED"; st.className = "pg-pill " + (A.on ? "win" : "flat");
+  const t = $("#ap-toggle"); t.hidden = !A.env_on; t.textContent = A.on ? "PAUSE AGENTS" : "START AGENTS";
+  $("#ap-kpi").innerHTML = `P/L <b class="${A.pnl >= 0 ? "up" : "dn"}">${usd(A.pnl)}</b> · won ${A.wins} of ${A.bets}${A.win_rate == null ? "" : ` (${A.win_rate}%)`} · ${A.open}/${A.max_open} open · ${A.new_today}/${A.max_new_per_day} new today`
+    + (A.last_round ? ` · last check ${new Date(A.last_round * 1000).toLocaleTimeString([], {hour12: false})}` : " · first check soon") + (A.error ? ` · <span class="dn">${esc(A.error)}</span>` : "");
+  $("#ap-board").innerHTML = A.agents.map(a => `<tr><td>${esc(a.agent)}</td><td class="r">${a.open}</td><td class="r">${a.bets}</td><td class="r up">${a.wins}</td><td class="r dn">${a.losses}</td>
+    <td class="r">${a.win_rate == null ? "–" : a.win_rate + "%"}</td><td class="r ${a.pnl >= 0 ? "up" : "dn"}">${usd(a.pnl)}</td></tr>`).join("");
+  const R = A.rules; $("#ap-rules").textContent = `Rules: stake ${R.stake} · take profit ${R.take_profit} · stop loss ${R.stop_loss} · keep ${R.cash_kept} cash · stop after ${R.daily_stop} · never bets on sample prices · your own bets are never touched.`;
+  $("#ap-log").innerHTML = A.log.map(n => `<tr><td class="g">${new Date(n.at * 1000).toLocaleString([], {hour12: false, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"})}</td><td><span class="pg-pill ${n.kind === "bet" ? "win" : n.kind === "sell" ? "loss" : "flat"}">${esc(n.kind)}</span></td><td>${esc(n.text)}</td></tr>`).join("")
+    || '<tr><td class="g">No agent bets yet. They only bet when a market shows an edge after spread and fees.</td></tr>';
 }
 
 async function loadMarkets() {
@@ -195,6 +210,8 @@ $("#bt").addEventListener("click", async e => {
   const b = e.target.closest("button[data-sell]"); if (!b) return; b.disabled = true;
   try { const r = await api("/api/polymarket/sell", {id: Number(b.dataset.sell)}); B = r.book; drawBook(); } catch (err) { b.disabled = false; b.textContent = err.message.slice(0, 40); }
 });
+$("#ap-toggle").addEventListener("click", async () => { try { const r = await api("/api/polymarket/auto", {on: !(B && B.autopilot && B.autopilot.on)}); B.autopilot = r.autopilot; drawAgents(); } catch (e) { $("#ap-kpi").textContent = e.message; } });
+$("#ap-run").addEventListener("click", async () => { const b = $("#ap-run"); b.disabled = true; try { await api("/api/polymarket/auto", {run: true}); setTimeout(loadBook, 4000); } catch (e) { $("#ap-kpi").textContent = e.message; } setTimeout(() => { b.disabled = false; }, 5000); });
 loadMarkets(); loadBook(); setInterval(loadMarkets, 30000); setInterval(loadBook, 15000);
 
 // ---------------------------------------------------------------- bridges: Demo / Real money switch
