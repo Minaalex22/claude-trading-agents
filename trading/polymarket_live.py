@@ -349,6 +349,7 @@ class PaperBook:
         self.lock = threading.Lock()
         self.state = self._load()
         self.last_settle = 0.0
+        self.wallet = None  # the practice wallet (trading/wallet.py): bets are paid from it and paid back into it
 
     def _load(self) -> dict:
         try:
@@ -414,6 +415,12 @@ class PaperBook:
                 raise Refused(f"Not enough paper cash (${st['cash']:,.2f}).")
             if len(st["open"]) >= MAX_OPEN:
                 raise Refused(f"Already {MAX_OPEN} open bets. Close one first.")
+            if self.wallet is not None:
+                from .wallet import WalletError
+                try:
+                    self.wallet.trade("trade_out", usd, f"Polymarket {side} bet: {m['question'][:50]}")
+                except WalletError as e:
+                    raise Refused(str(e)) from None
             fee = fee_per_share(price, m["fee_rate"])
             shares = usd / (price + fee)
             pos = {"id": st["next_id"], "market_id": m["id"], "question": m["question"], "event": m["event"],
@@ -437,7 +444,16 @@ class PaperBook:
         self.state["closed"].append(done)
         self.state["closed"] = self.state["closed"][-300:]
         self.state["cash"] = round(self.state["cash"] + proceeds, 4)
+        self._pay_back(max(0.0, proceeds), f"Polymarket bet #{pos['id']} {reason}: {pos['question'][:40]}")
         return done
+
+    def _pay_back(self, amount: float, note: str) -> None:
+        if self.wallet is None:
+            return
+        try:
+            self.wallet.trade("trade_in", round(amount, 2), note)
+        except Exception:  # noqa: BLE001 - a wallet problem must never stop a bet from closing
+            pass
 
     def sell(self, pos_id: int, reason: str = "sold") -> dict:
         with self.lock:
@@ -522,7 +538,12 @@ class PaperBook:
     def reset(self) -> dict:
         with self.lock:
             picks = self.state.get("picks", {})
+            for p in self.state["open"]:  # bets dropped by the reset: their stake goes back to the wallet
+                self._pay_back(p["cost"], f"Polymarket bet #{p['id']} cancelled by reset")
+            auto = self.state.get("auto")
             self.state = {"cash": START_CASH, "start": START_CASH, "next_id": 1, "open": [], "closed": [], "picks": picks}
+            if auto is not None:
+                self.state["auto"] = auto
             self._save()
         return self.snapshot()
 

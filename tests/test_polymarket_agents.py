@@ -164,3 +164,48 @@ class News(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WalletLink(unittest.TestCase):
+    """Bets are paid from the practice wallet and paid back into it."""
+
+    def test_bets_go_out_of_and_back_into_the_wallet(self):
+        from trading.wallet import Wallet
+        d = desk([mk("1", "Will Team Alpha win the cup final?", 0.30, change=0.20)])
+        w = Wallet(tempfile.mkdtemp(), env={}, clock=d.clock)
+        d.book.wallet = w
+        start = w.data["cash"]
+        pos = d.round(force=True)["placed"][0]
+        self.assertAlmostEqual(w.data["cash"], start - pos["cost"], places=2)
+        self.assertEqual(w.data["ledger"][-1]["kind"], "trade_out")
+        d.box["m"] = [mk("1", "Will Team Alpha win the cup final?", 0.60)]
+        d.clock.t += 400
+        sold = d.round(force=True)["sold"][0]
+        self.assertEqual(w.data["ledger"][-1]["kind"], "trade_in")
+        self.assertAlmostEqual(w.data["cash"], start + sold["pnl"], places=1)
+        snap = w.snapshot(polymarket={"total": sold["pnl"], "linked": True, "open_value": 0.0, "open": 0})
+        self.assertAlmostEqual(snap["total"], w.data["cash"], places=2)  # profit counted once
+
+    def test_a_bet_the_wallet_cant_pay_for_is_refused(self):
+        from trading.wallet import Wallet
+        d = desk([mk("1", "Will Team Alpha win the cup final?", 0.92)])
+        w = Wallet(tempfile.mkdtemp(), env={})
+        w.move("withdraw", w.data["cash"] - 3)
+        d.book.wallet = w
+        with self.assertRaises(P.Refused):
+            d.book.feed.markets()
+            d.book.bet("1", "YES", 50)
+        self.assertEqual(d.book.state["open"], [])
+        self.assertEqual(w.data["cash"], 3)
+
+    def test_reset_returns_open_stakes(self):
+        from trading.wallet import Wallet
+        d = desk([mk("1", "Will Team Alpha win the cup final?", 0.92)])
+        w = Wallet(tempfile.mkdtemp(), env={})
+        d.book.wallet = w
+        start = w.data["cash"]
+        d.round(force=True)
+        self.assertLess(w.data["cash"], start)
+        d.book.reset()
+        self.assertEqual(w.data["cash"], start)
+        self.assertIn("auto", d.book.state)

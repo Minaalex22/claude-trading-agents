@@ -553,6 +553,7 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
             if "book" not in poly:
                 feed = polymarket_live.MarketFeed()
                 poly["book"] = polymarket_live.PaperBook(feed, hub.events_dir)
+                poly["book"].wallet = get_wallet()  # bets are paid from the practice wallet and paid back into it
             return poly["book"]
 
     def get_poly_agents(trading: bool = False) -> polymarket_agents.PolymarketAgents:
@@ -585,9 +586,13 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
         total, seen = 0.0, False
         if "desk" in poly:
             total += poly["desk"].snapshot()["total"]; seen = True
+        out = {}
         if "book" in poly:
-            total += poly["book"].snapshot()["pnl"]; seen = True
-        return {"total": round(total, 2)} if seen else None
+            b = poly["book"].snapshot()
+            total += b["pnl"]; seen = True
+            out = {"linked": poly["book"].wallet is not None, "open": len(b["open"]),
+                   "open_value": round(sum(o["value"] for o in b["open"]), 2)}
+        return {"total": round(total, 2), **out} if seen else None
     smart = SmartMoney(env.get("SEC_USER_AGENT"))  # insiders from SEC EDGAR, fetched in the background
     conductor_page = _read("conductor.html")
     pairs_page = _read("pairs.html")
