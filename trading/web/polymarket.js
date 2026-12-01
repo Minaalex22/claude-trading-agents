@@ -118,7 +118,7 @@ function drawMarkets() {
   $("#mk-sub").textContent = M.mode === "live" ? `top ${M.categories.all} Polymarket markets by 24h volume · updated ${new Date(M.fetched_at * 1000).toLocaleTimeString([], {hour12: false})}` : "sample markets (Polymarket not reachable)";
   const msg = $("#feed-msg"); msg.hidden = !M.error; msg.textContent = M.error || "";
   $("#mk").innerHTML = M.markets.map(m => `<tr data-id="${esc(m.id)}" class="${sel && sel.id === m.id ? "on" : ""}">
-    <td class="q">${esc(m.group ? m.event : m.question)}<small>${esc(m.group ? m.group + " · " : "")}${esc(CATS[m.category])}${m.change_1d ? ` · <span class="${m.change_1d > 0 ? "up" : "dn"}">${m.change_1d > 0 ? "+" : ""}${(m.change_1d * 100).toFixed(0)}c today</span>` : ""}</small></td>
+    <td class="q">${esc(m.group ? m.event : m.question)}<small>${esc(m.group ? m.group + " · " : "")}${esc(CATS[m.category])}${m.crypto ? ` · ${esc(m.crypto.asset)} ${esc(m.crypto.duration)}${m.crypto.twap ? " · TWAP " + m.crypto.twap_seconds + "s" : ""}` : ""}${m.change_1d ? ` · <span class="${m.change_1d > 0 ? "up" : "dn"}">${m.change_1d > 0 ? "+" : ""}${(m.change_1d * 100).toFixed(0)}c today</span>` : ""}</small></td>
     <td><span class="pm-bar"><i class="w${Math.round(m.yes * 20) * 5}"></i></span>${cents(m.yes)}${m.outcomes[0] !== "Yes" ? `<small class="g"> ${esc(m.outcomes[0]).slice(0, 14)}</small>` : ""}</td>
     <td class="r">${big(m.volume_24h)}</td><td>${ends(m.end)}</td><td>${leanTag(m.lean, m)}</td></tr>`).join("") || '<tr><td colspan="5" class="g">No markets match.</td></tr>';
   $("#picks").innerHTML = M.picks.map(m => `<button type="button" class="pm-pick" data-id="${esc(m.id)}">${esc(m.question)}

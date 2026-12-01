@@ -129,3 +129,52 @@ class Book(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CryptoConfigs(unittest.TestCase):
+    """GET /crypto-market-configs: asset, duration and TWAP for the crypto up/down markets."""
+    CONFIGS = [{"id": "btc-15m", "asset": "btc", "duration": "15m", "twapEnabled": True, "twapLookbackSeconds": 60},
+               {"id": "eth-1w", "asset": "eth", "duration": "1w", "twapEnabled": False, "twapLookbackSeconds": 0}]
+
+    def feed(self, markets):
+        calls = []
+
+        def get(url):
+            calls.append(url)
+            return self.CONFIGS if url.endswith("/crypto-market-configs") else markets
+        f = P.MarketFeed(get=get, now=lambda: 946_684_800.0)
+        f.calls = calls
+        return f
+
+    def test_short_twap_up_down_market_is_skipped_and_explained(self):
+        up = {**RAW, "id": "1", "question": "Bitcoin Up or Down - 3:15PM ET?", "cryptoMarketConfigId": "btc-15m",
+              "outcomes": '["Up","Down"]', "outcomePrices": '["0.50","0.50"]', "bestBid": 0.49, "bestAsk": 0.51,
+              "endDate": "2000-01-01T01:00:00Z"}
+        m = self.feed([up]).markets()["markets"][0]
+        self.assertEqual((m["crypto"]["asset"], m["crypto"]["seconds"], m["crypto"]["twap_seconds"]), ("BTC", 900, 60))
+        self.assertTrue(m["crypto"]["short"])
+        self.assertIsNone(m["lean"]["side"])
+        self.assertIn("coin flip", m["lean"]["skip"])
+        self.assertIn("TWAP", " ".join(m["lean"]["reasons"]))
+
+    def test_longer_crypto_market_keeps_its_lean_and_configs_are_cached(self):
+        wk = {**RAW, "id": "2", "question": "Will a coin finish the week higher?", "cryptoMarketConfigId": "eth-1w",
+              "outcomePrices": '["0.90","0.10"]', "bestBid": 0.895, "bestAsk": 0.905, "oneDayPriceChange": 0,
+              "endDate": "2000-01-08T00:00:00Z"}
+        f = self.feed([wk])
+        m = f.markets()["markets"][0]
+        self.assertEqual(m["category"], "crypto")
+        self.assertFalse(m["crypto"]["short"])
+        self.assertEqual(m["lean"]["side"], "YES")
+        self.assertIn("one price print", " ".join(m["lean"]["reasons"]))
+        f.markets(force=True)
+        self.assertEqual(sum(u.endswith("/crypto-market-configs") for u in f.calls), 1)
+
+    def test_markets_without_a_config_never_ask(self):
+        f = self.feed([RAW])
+        self.assertIsNone(f.markets()["markets"][0]["crypto"])
+        self.assertFalse(any(u.endswith("/crypto-market-configs") for u in f.calls))
+
+    def test_durations(self):
+        self.assertEqual([P.duration_seconds(x) for x in ("15m", "1h", "daily", "PT4H", "nonsense")],
+                         [900, 3600, 86400, 14400, None])

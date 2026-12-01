@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -26,6 +27,7 @@ from pathlib import Path
 GAMMA = "https://gamma-api.polymarket.com"
 USER_AGENT = "ats-matrix-paper/1.0"
 CACHE_SECONDS = 60
+CONFIGS_SECONDS = 3600  # crypto market configs barely change
 START_CASH = 10_000.0
 MAX_BET_PCT = 0.05  # one bet is at most 5% of paper equity
 MAX_OPEN = 25
@@ -86,6 +88,40 @@ def category_of(text: str) -> str:
     return "other"
 
 
+_UNIT = {"s": 1, "sec": 1, "m": 60, "min": 60, "h": 3600, "hr": 3600, "hour": 3600, "d": 86400, "day": 86400,
+         "w": 604800, "wk": 604800, "week": 604800}
+_WORDS = {"hourly": 3600, "daily": 86400, "weekly": 604800, "monthly": 2_592_000}
+SHORT_CRYPTO_SECONDS = 86_400  # crypto up/down markets shorter than a day: a price-path coin flip for our rules
+
+
+def duration_seconds(text) -> int | None:
+    """'15m', '1h', '4 hours', 'daily', 'PT15M' -> seconds; None when we can't tell."""
+    t = str(text or "").strip().lower()
+    if not t:
+        return None
+    if t in _WORDS:
+        return _WORDS[t]
+    iso = re.fullmatch(r"p(?:(\d+)d)?(?:t(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?)?", t)
+    if iso and any(iso.groups()):
+        d, h, m, sec = (int(g or 0) for g in iso.groups())
+        return d * 86400 + h * 3600 + m * 60 + sec
+    mt = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([a-z]+?)s?", t)
+    if mt and mt.group(2) in _UNIT:
+        return int(float(mt.group(1)) * _UNIT[mt.group(2)])
+    return None
+
+
+def crypto_info(cfg: dict) -> dict:
+    """One Gamma crypto market config (GET /crypto-market-configs) -> what the agents need to know."""
+    secs = duration_seconds(cfg.get("duration"))
+    twap = bool(cfg.get("twapEnabled"))
+    look = int(_f(cfg.get("twapLookbackSeconds"), 0) or 0)
+    return {"id": str(cfg.get("id") or ""), "asset": str(cfg.get("asset") or "").upper()[:12],
+            "duration": str(cfg.get("duration") or "")[:16], "seconds": secs,
+            "short": secs is not None and secs < SHORT_CRYPTO_SECONDS,
+            "twap": twap, "twap_seconds": look if twap else 0}
+
+
 def parse_market(raw: dict) -> dict | None:
     """One Gamma market -> the fields the page and the book need. Only Yes/No style two-outcome markets."""
     names, prices = _list(raw.get("outcomes")), [_f(p) for p in _list(raw.get("outcomePrices"))]
@@ -115,6 +151,8 @@ def parse_market(raw: dict) -> dict | None:
         "end": str(raw.get("endDate") or raw.get("endDateIso") or ""),
         "closed": bool(raw.get("closed")), "accepting": raw.get("acceptingOrders", True) is not False,
         "neg_risk": bool(raw.get("negRisk")),
+        "crypto_config_id": str(raw.get("cryptoMarketConfigId") or "") or None,
+        "crypto": crypto_info(raw.get("cryptoMarketConfig")) if isinstance(raw.get("cryptoMarketConfig"), dict) else None,
         "fee_rate": (_f(fee.get("rate"), DEFAULT_FEE_RATE) or 0.0) if raw.get("feesEnabled") else 0.0,
         "url": f"https://polymarket.com/event/{urllib.parse.quote(slug)}" if slug else "https://polymarket.com",
     }
@@ -174,6 +212,13 @@ def lean(m: dict, now: float | None = None) -> dict:
         skip = "no edge after spread and fees"
     elif days is not None and days > 400:
         skip = "money locked for over a year"
+    if (m.get("crypto") or {}).get("short"):  # whatever else: our rules have nothing to say about a 15-minute path
+        skip = f"short {m['crypto']['asset'] or 'crypto'} up/down ({m['crypto']['duration']}): a coin flip on the price path"
+    crypto = m.get("crypto")
+    if crypto:
+        reasons.append(f"{crypto['asset'] or 'crypto'} {crypto['duration'] or ''} market".replace("  ", " ")
+                       + (f", settles on a {crypto['twap_seconds']}s average price (TWAP), so one spike can't decide it"
+                          if crypto["twap"] else ", settles on one price print"))
     if days is not None and days > 90 and not skip:
         reasons.append(f"closes in {days:.0f} days: money tied up")
     conf = 0 if skip else min(100, round(net * 1000))
@@ -209,12 +254,35 @@ class MarketFeed:
         self.lock = threading.Lock()
         self.cache: dict = {"at": 0.0, "markets": [], "mode": "none", "error": None}
         self.by_id: dict[str, dict] = {}
+        self.configs: dict[str, dict] | None = None
+        self.configs_at = 0.0
+
+    def crypto_configs(self) -> dict[str, dict]:
+        """GET /crypto-market-configs (asset, duration, TWAP), kept an hour. Empty if Polymarket won't say."""
+        if self.configs is not None and self.now() - self.configs_at < CONFIGS_SECONDS:
+            return self.configs
+        try:
+            raw = self.get(f"{GAMMA}/crypto-market-configs")
+            got = {str(c["id"]): crypto_info(c) for c in (raw or []) if isinstance(c, dict) and c.get("id")}
+        except Exception:  # noqa: BLE001 - markets still work without it
+            got = self.configs or {}
+        self.configs, self.configs_at = got, self.now()
+        return got
 
     def _fetch(self) -> list[dict]:
         q = urllib.parse.urlencode({"limit": self.limit, "active": "true", "closed": "false",
                                     "order": "volume24hr", "ascending": "false"})
         raw = self.get(f"{GAMMA}/markets?{q}")
-        return [m for m in (parse_market(r) for r in (raw or []) if isinstance(r, dict)) if m and m["id"]]
+        out = [m for m in (parse_market(r) for r in (raw or []) if isinstance(r, dict)) if m and m["id"]]
+        if any(m["crypto_config_id"] and not m["crypto"] for m in out):
+            configs = self.crypto_configs()
+            for m in out:
+                if m["crypto_config_id"] and not m["crypto"]:
+                    m["crypto"] = configs.get(m["crypto_config_id"])
+        for m in out:
+            if m["crypto"]:
+                m["category"] = "crypto"
+        return out
 
     def markets(self, force: bool = False) -> dict:
         with self.lock:
@@ -239,6 +307,8 @@ class MarketFeed:
         if fresh and not market_id.startswith("sample-") and market_id.isdigit():
             try:
                 m = parse_market(self.get(f"{GAMMA}/markets/{market_id}"))
+                if m and m["crypto_config_id"] and not m["crypto"] and self.configs:
+                    m["crypto"] = self.configs.get(m["crypto_config_id"])
                 if m:
                     with self.lock:
                         self.by_id[market_id] = m
