@@ -146,6 +146,28 @@ class Wallet:
             self._save()
             return entry
 
+    # ---- trades paid from and back into the wallet (practice money)
+    def trade(self, kind: str, amount, note: str = "") -> dict:
+        """A paper trade's money: "trade_out" when a trade opens (its cost leaves the wallet), "trade_in" when it
+        closes (what it got back comes in, 0 on a loss). Refuses a trade the wallet can't pay for."""
+        if kind not in ("trade_out", "trade_in"):
+            raise WalletError("kind must be trade_out or trade_in")
+        try:
+            amount = round(float(amount), 2)
+        except (TypeError, ValueError):
+            raise WalletError("amount must be a number") from None
+        if not (0 <= amount <= MAX_MOVE) or amount != amount:
+            raise WalletError("bad trade amount")
+        with self.lock:
+            if kind == "trade_out" and amount > self.data["cash"]:
+                raise WalletError(f"not enough cash in your wallet (${self.data['cash']:,.2f})")
+            self.data["cash"] = round(self.data["cash"] + (amount if kind == "trade_in" else -amount), 2)
+            entry = {"ts": round(self.clock()), "kind": kind, "amount": amount, "balance": self.data["cash"],
+                     "note": str(note)[:80]}
+            self.data["ledger"] = (self.data["ledger"] + [entry])[-LEDGER_KEEP:]
+            self._save()
+            return entry
+
     # ---- crypto watch list (public addresses only)
     def watch(self, address: str, label: str = "") -> dict:
         address = str(address).strip()
@@ -191,16 +213,25 @@ class Wallet:
         withdrawals = sum(e["amount"] for e in ledger if e["kind"] == "withdraw")
         desk_pnl = float((desk.get("totals") or {}).get("pnl") or 0.0)
         poly_pnl = float((polymarket or {}).get("total") or 0.0)
-        total = round(cash + desk_pnl + poly_pnl, 2)
+        # Polymarket bets are paid from the wallet and paid back into it, so their profit is already in the cash:
+        # count only what the open bets are worth now, never the profit twice.
+        poly_open = float((polymarket or {}).get("open_value") or 0.0)
+        linked = bool((polymarket or {}).get("linked"))
+        total = round(cash + desk_pnl + (poly_open if linked else poly_pnl), 2)
+        traded_in = sum(e["amount"] for e in ledger if e["kind"] == "trade_in")
+        traded_out = sum(e["amount"] for e in ledger if e["kind"] == "trade_out")
         accounts = [
             {"key": "practice", "name": "Practice wallet", "kind": "practice", "balance": round(cash, 2),
              "currency": "USD", "state": "connected", "note": "paper cash you can add or take out"},
             {"key": "desk", "name": "Agents' paper desk", "kind": "practice", "balance": round(desk_pnl, 2),
              "currency": "USD", "state": "connected",
              "note": f"profit on {(desk.get('totals') or {}).get('trades', 0)} closed practice trades"},
-            {"key": "polymarket", "name": "Polymarket practice desk", "kind": "practice", "balance": round(poly_pnl, 2),
-             "currency": "USD", "state": "connected" if polymarket else "idle",
-             "note": "simulated books, paper fills" if polymarket else "starts when you open the Polymarket page"},
+            {"key": "polymarket", "name": "Polymarket paper bets", "kind": "practice",
+             "balance": round(poly_open if linked else poly_pnl, 2), "currency": "USD",
+             "state": "connected" if polymarket else "idle",
+             "note": (f"{(polymarket or {}).get('open', 0)} open bets worth this now · paid from and back into your wallet · "
+                      f"P/L {poly_pnl:+,.2f}") if linked else
+                     ("simulated books, paper fills" if polymarket else "starts with the app")},
         ]
         mt5 = _mt5(self.env)
         accounts.append({"key": "mt5", "name": "MetaTrader 5 demo", "kind": "broker", "currency": mt5.get("currency") or "USD",
@@ -229,7 +260,7 @@ class Wallet:
         return {"mode": "practice", "live_trading": "locked", "currency": "USD",
                 "total": total, "practice_cash": round(cash, 2), "desk_pnl": round(desk_pnl, 2),
                 "polymarket_pnl": round(poly_pnl, 2), "deposits": round(deposits, 2),
-                "withdrawals": round(withdrawals, 2),
+                "withdrawals": round(withdrawals, 2), "trades_in": round(traded_in, 2), "trades_out": round(traded_out, 2),
                 "profit": round(total - deposits + withdrawals, 2),
                 "crypto_usd": round(crypto_usd, 2), "accounts": accounts, "crypto": crypto,
                 "ledger": ledger[::-1][:100],

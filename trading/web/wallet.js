@@ -4,7 +4,8 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&": "&am
 const usd = (v, sign) => v == null ? "–" : (sign ? (v >= 0 ? "+" : "−") : v < 0 ? "−" : "") + "$" + Math.abs(v).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const cls = v => v == null ? "" : v >= 0 ? "up" : "dn";
 const STATE = {connected: "CONNECTED", keys_set: "KEYS SET", not_connected: "NOT CONNECTED", not_installed: "COMING", idle: "IDLE", paper: "PAPER", error: "ERROR"};
-const KIND = {start: "Opened", deposit: "Added", withdraw: "Taken out"};
+const KIND = {start: "Opened", deposit: "Added", withdraw: "Taken out", trade_out: "Trade opened", trade_in: "Trade closed"};
+const OUT = k => k === "withdraw" || k === "trade_out";
 let moveKind = "deposit";
 
 function render(d) {
@@ -26,9 +27,9 @@ function render(d) {
     <td class="r">${usd(c.usd)}</td><td class="r"><button class="wl-x" data-a="${esc(c.address)}" title="Stop watching">×</button></td></tr>`).join("")
     || '<tr><td colspan="6" class="g">No addresses yet. Add a public Bitcoin or Ethereum address to see its balance here.</td></tr>';
 
-  $("#ledger").innerHTML = d.ledger.map(e => `<tr class="${e.kind === "withdraw" ? "loss" : "win"}">
+  $("#ledger").innerHTML = d.ledger.map(e => `<tr class="${OUT(e.kind) ? "loss" : "win"}">
     <td>${new Date(e.ts * 1000).toLocaleString([], {hour12: false})}</td><td>${KIND[e.kind] || esc(e.kind)}</td>
-    <td class="r ${e.kind === "withdraw" ? "dn" : "up"}">${e.kind === "withdraw" ? "−" : "+"}${usd(e.amount)}</td>
+    <td class="r ${OUT(e.kind) ? "dn" : "up"}">${OUT(e.kind) ? "−" : "+"}${usd(e.amount)}</td>
     <td class="r">${usd(e.balance)}</td><td class="hide-s g">${esc(e.note)}</td></tr>`).join("");
   $("#rules").innerHTML = d.rules.map(r => `<li>${esc(r)}</li>`).join("");
 }
