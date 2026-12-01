@@ -46,7 +46,13 @@
 
   <div class="pg-card c12"><h3>Agents' best picks <span>where the agents' odds differ most from the price, after spread and fees · a view to test, not advice</span></h3><div class="pm-picks" id="picks"></div></div>
 
-  <div class="pg-card c12"><h3>My paper bets <span id="open-sub"></span></h3>
+  <div class="pg-card c12"><h3>Agents' desk <span id="ap-sub">the agents place and manage their own paper bets every 5 minutes · paper only</span></h3>
+   <div class="pm-tools"><b id="ap-state" class="pg-pill flat">–</b><button type="button" id="ap-toggle" class="pm-sell">–</button><button type="button" id="ap-run" class="pm-sell">RUN NOW</button><span class="pm-small" id="ap-kpi"></span></div>
+   <div class="pg-scroll"><table class="pg-tbl"><thead><tr><th>Agent</th><th class="r">Open</th><th class="r">Closed</th><th class="r">Won</th><th class="r">Lost</th><th class="r">Win rate</th><th class="r">P/L</th></tr></thead><tbody id="ap-board"></tbody></table></div>
+   <p class="pm-small" id="ap-rules"></p>
+   <div class="pg-scroll pm-log"><table class="pg-tbl"><tbody id="ap-log"></tbody></table></div></div>
+
+  <div class="pg-card c12"><h3>Paper bets <span id="open-sub"></span></h3>
    <div class="pg-tabs" id="btabs"><button class="on" data-t="open" type="button">Open</button><button data-t="closed" type="button">Settled and sold</button></div>
    <div class="pg-scroll"><table class="pg-tbl"><thead id="bt-head"></thead><tbody id="bt"></tbody></table></div></div>
  

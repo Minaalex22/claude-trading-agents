@@ -51,7 +51,7 @@ from .atlas_sources import AtlasSources
 from .jarvis import UNLOCK_COOKIE, ClaudeBrain, Jarvis, snapshot
 from .news_pipeline import NewsPipeline
 from .polymarket_desk import PolymarketDesk
-from . import polymarket_live, betfair
+from . import polymarket_live, polymarket_agents, betfair
 from .conductor import Conductor, departments as conductor_departments
 from . import pairs as pairs_kit
 from . import orbit_portfolio as orbit_kit
@@ -555,6 +555,20 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
                 poly["book"] = polymarket_live.PaperBook(feed, hub.events_dir)
             return poly["book"]
 
+    def get_poly_agents() -> polymarket_agents.PolymarketAgents:
+        """The agents' paper desk on the same book: places and manages its own bets (trading/polymarket_agents.py)."""
+        book = get_poly_book()
+        with poly_lock:
+            if "agents" not in poly:
+                funnel = None
+                if signal_funnel.enabled(env):
+                    try:
+                        funnel = get_funnel()
+                    except Exception:  # noqa: BLE001 - the agents still trade on the lean without news
+                        funnel = None
+                poly["agents"] = polymarket_agents.PolymarketAgents(book, funnel, env)
+            return poly["agents"]
+
     def get_betfair() -> betfair.Bridge:
         with poly_lock:
             if "bf" not in poly:
@@ -861,7 +875,15 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
                 body = {"ok": ok} if auth.enabled else {"ok": ok, "200d_anchor_ready": state["anchor_ready"], **state}
                 self._send(200 if ok else 503, json.dumps(body).encode(), "application/json")
             elif path == "/api/report" and (self._authed() or self._report_authed()):
-                self._json(200, trade_report(hub, hub.events_dir, env))
+                rep = trade_report(hub, hub.events_dir, env)
+                if "book" in poly:  # Polymarket paper desk, once it has started
+                    pb = poly["book"].snapshot()
+                    rep["polymarket"] = {k: pb[k] for k in ("equity", "pnl", "bets", "wins", "win_rate")}
+                    rep["polymarket"]["open"] = len(pb["open"])
+                    if "agents" in poly:
+                        ap = poly["agents"].snapshot()
+                        rep["polymarket"]["agents"] = {k: ap[k] for k in ("on", "open", "bets", "wins", "win_rate", "pnl")}
+                self._json(200, rep)
             elif path == "/api/training" and (self._authed() or self._report_authed()):
                 self._json(200, training_report.build(hub.org()))
             elif path == "/api/bridge/next":
@@ -1061,7 +1083,9 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
                 book = get_poly_book()
                 book.feed.markets()
                 book.settle()
-                self._json(200, book.snapshot())
+                snap = book.snapshot()
+                snap["autopilot"] = get_poly_agents().snapshot()
+                self._json(200, snap)
             elif path == "/account":
                 self._send(200, account_page, "text/html; charset=utf-8", {"Cache-Control": "no-store"})
             elif path == "/api/account":
@@ -1280,7 +1304,7 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
                 return self._tm_ticket(raw)
             if path in ("/api/betfair/bet", "/api/betfair/close", "/api/betfair/cancel"):
                 return self._betfair_post(path, raw)
-            if path in ("/api/polymarket/bet", "/api/polymarket/sell", "/api/polymarket/reset"):
+            if path in ("/api/polymarket/bet", "/api/polymarket/sell", "/api/polymarket/reset", "/api/polymarket/auto"):
                 return self._poly_post(path, raw)
             if path == "/api/street/note":
                 return self._street_note(raw)
@@ -1459,6 +1483,14 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
                     return self._json(200, {"bet": pos, "book": book.snapshot()})
                 if path == "/api/polymarket/sell":
                     return self._json(200, {"sold": book.sell(int(b["id"])), "book": book.snapshot()})
+                if path == "/api/polymarket/auto":
+                    agents = get_poly_agents()
+                    if "on" in b:
+                        agents.set_on(bool(b["on"]))
+                    if b.get("run"):
+                        threading.Thread(target=agents.round, kwargs={"force": True}, daemon=True,
+                                         name="poly-agents-now").start()
+                    return self._json(200, {"autopilot": agents.snapshot()})
                 if not b.get("confirm"):
                     return self._json(400, {"error": "send confirm: true to reset the paper book"})
                 return self._json(200, {"book": book.reset()})
@@ -1864,6 +1896,12 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
             except (BrokenPipeError, ConnectionResetError):
                 return
 
+    def start_loops() -> None:
+        """Background work that only the real server runs (serve() calls this; tests don't)."""
+        if env.get("POLYMARKET_AGENTS", "on").strip().lower() not in ("off", "0", "false", "no"):
+            threading.Thread(target=get_poly_agents().loop, daemon=True, name="polymarket-agents").start()
+
+    Handler.start_loops = staticmethod(start_loops)
     return Handler
 
 
@@ -1871,7 +1909,9 @@ def serve(events_dir: Path, host: str, port: int, auth: WebAuth, jarvis: Jarvis 
     hub = EventHub(events_dir)
     threading.Thread(target=hub.run_tailer, daemon=True).start()
     jarvis = jarvis or Jarvis.from_env(public=auth.enabled, store=events_dir / "jarvis_owner.json")
-    server = ThreadingHTTPServer((host, port), make_handler(hub, auth, jarvis))
+    handler = make_handler(hub, auth, jarvis)
+    server = ThreadingHTTPServer((host, port), handler)
+    getattr(handler, "start_loops", lambda: None)()
     server.daemon_threads = True
     mode = "password login on" if auth.enabled else "no login (local only)"
     print(f"dashboard on http://{host}:{port} reading {events_dir} ({mode})", flush=True)

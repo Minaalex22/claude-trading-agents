@@ -315,7 +315,8 @@ class PaperBook:
     def equity(self) -> float:
         return self.state["cash"] + sum(p["shares"] * self._mark(p) for p in self.state["open"])
 
-    def bet(self, market_id: str, side: str, usd: float, live: bool = False) -> dict:
+    def bet(self, market_id: str, side: str, usd: float, live: bool = False, by: str = "you",
+            agent: str | None = None, why: str | None = None) -> dict:
         from .betfair import validate_prediction_market_order
         ok, _ = validate_prediction_market_order("POLYMARKET", "LIVE" if live else "PAPER", "", False, usd)
         if not ok:
@@ -348,7 +349,10 @@ class PaperBook:
             pos = {"id": st["next_id"], "market_id": m["id"], "question": m["question"], "event": m["event"],
                    "url": m["url"], "side": side, "outcome": m["outcomes"][0 if side == "YES" else 1],
                    "price": price, "shares": round(shares, 4), "cost": round(usd, 2), "fee": round(shares * fee, 4),
-                   "opened": round(self.now()), "lean": (m.get("lean") or {}).get("side")}
+                   "opened": round(self.now()), "lean": (m.get("lean") or {}).get("side"),
+                   "by": "agents" if by == "agents" else "you"}
+            if agent:
+                pos["agent"], pos["why"] = str(agent)[:40], str(why or "")[:200]
             st["next_id"] += 1
             st["cash"] = round(st["cash"] - usd, 4)
             st["open"].append(pos)
@@ -365,7 +369,7 @@ class PaperBook:
         self.state["cash"] = round(self.state["cash"] + proceeds, 4)
         return done
 
-    def sell(self, pos_id: int) -> dict:
+    def sell(self, pos_id: int, reason: str = "sold") -> dict:
         with self.lock:
             pos = next((p for p in self.state["open"] if p["id"] == int(pos_id)), None)
             if not pos:
@@ -374,7 +378,7 @@ class PaperBook:
             if not m:
                 raise Refused("Can't price this market right now. Try again in a minute.")
             price = self.exit_price(m, pos["side"])
-            done = self._close(pos, price, "sold", fee_per_share(price, m.get("fee_rate", 0.0)))
+            done = self._close(pos, price, str(reason)[:80], fee_per_share(price, m.get("fee_rate", 0.0)))
             self._save()
             return done
 
