@@ -555,19 +555,20 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
                 poly["book"] = polymarket_live.PaperBook(feed, hub.events_dir)
             return poly["book"]
 
-    def get_poly_agents() -> polymarket_agents.PolymarketAgents:
-        """The agents' paper desk on the same book: places and manages its own bets (trading/polymarket_agents.py)."""
+    def get_poly_agents(trading: bool = False) -> polymarket_agents.PolymarketAgents:
+        """The agents' paper desk on the same book: places and manages its own bets (trading/polymarket_agents.py).
+        The Signal Funnel is only opened once the agents actually trade, not for showing the page."""
         book = get_poly_book()
         with poly_lock:
             if "agents" not in poly:
-                funnel = None
-                if signal_funnel.enabled(env):
-                    try:
-                        funnel = get_funnel()
-                    except Exception:  # noqa: BLE001 - the agents still trade on the lean without news
-                        funnel = None
-                poly["agents"] = polymarket_agents.PolymarketAgents(book, funnel, env)
-            return poly["agents"]
+                poly["agents"] = polymarket_agents.PolymarketAgents(book, None, env)
+            agents = poly["agents"]
+        if trading and agents.funnel is None and signal_funnel.enabled(env):
+            try:
+                agents.funnel = get_funnel()
+            except Exception:  # noqa: BLE001 - the agents still trade on the lean without news
+                pass
+        return agents
 
     def get_betfair() -> betfair.Bridge:
         with poly_lock:
@@ -1484,7 +1485,7 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
                 if path == "/api/polymarket/sell":
                     return self._json(200, {"sold": book.sell(int(b["id"])), "book": book.snapshot()})
                 if path == "/api/polymarket/auto":
-                    agents = get_poly_agents()
+                    agents = get_poly_agents(trading=bool(b.get("run")))
                     if "on" in b:
                         agents.set_on(bool(b["on"]))
                     if b.get("run"):
@@ -1899,7 +1900,7 @@ def make_handler(hub: EventHub, auth: WebAuth | None = None, jarvis: Jarvis | No
     def start_loops() -> None:
         """Background work that only the real server runs (serve() calls this; tests don't)."""
         if env.get("POLYMARKET_AGENTS", "on").strip().lower() not in ("off", "0", "false", "no"):
-            threading.Thread(target=get_poly_agents().loop, daemon=True, name="polymarket-agents").start()
+            threading.Thread(target=get_poly_agents(trading=True).loop, daemon=True, name="polymarket-agents").start()
 
     Handler.start_loops = staticmethod(start_loops)
     return Handler
